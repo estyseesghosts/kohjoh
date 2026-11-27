@@ -24,6 +24,11 @@ typedef struct kj_g2d_stats {
     uint32_t dropped_quads;
     uint32_t skipped_screens, reused_layers, rebuilt_layers;
     uint32_t char_bytes_compared; /* retained layers' character-range checks */
+    /* Wide-art key work, measured only in profile builds. Calls are per
+     * engine/bg; the byte totals are logical inputs hashed. */
+    uint32_t wide_key_calls[2][4];
+    uint32_t wide_key_map_bytes, wide_key_char_bytes, wide_key_pal_bytes;
+    uint64_t wide_key_ticks;
 } kj_g2d_stats;
 
 /* Start of a frame (after kj_atlas_begin_frame): pins retained layers. */
