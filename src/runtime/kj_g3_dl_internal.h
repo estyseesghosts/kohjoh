@@ -1,0 +1,153 @@
+/*
+ * kj_g3_dl_internal.h: private boundary between the live G3 geometry engine
+ * and the retained display-list storage. Include only from src/runtime.
+ *
+ * The store owns s_dl[], its replacement policy and the arena's wholesale
+ * reset/release. It exposes no live DS state: matrices, lighting, primitive
+ * assembly and the recording state stay in kj_g3.c.
+ */
+#ifndef KJ_G3_DL_INTERNAL_H
+#define KJ_G3_DL_INTERNAL_H
+
+#include "kj_bridge.h"
+#include "kj_g3_matrix.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#define DL_SLOTS 1024u
+#define DL_MIN_WORDS 16u
+#define DL_MAX_EVENTS 4096u
+#define DL_NEVER_RECHECK_MASK 63u
+
+typedef struct dl_key {
+    uint32_t attr_pending, attr, tex_param, tex_pltt, viewport;
+    uint32_t color, coord01, coord2;
+    int32_t texcoord[2], texcoord_raw[2];
+    uint32_t mtx_mode;
+    int32_t texm[4][4];
+    int32_t vec[3][3];
+    int32_t light_dir[4][3], light_half[4][3];
+    uint32_t light_color[4];
+    uint32_t material[4];
+    uint32_t use_shininess;
+    uint32_t shininess[32];
+} dl_key;
+
+typedef struct dl_exit {
+    uint16_t color;
+    int16_t coord[3];
+    int32_t texcoord[2], texcoord_raw[2];
+    bool in_begin;
+    int primitive;
+    uint32_t prim_count, strip_parity;
+    uint32_t prim_rel[4];
+    bool prim_valid;
+} dl_exit;
+
+/* event: high bit set = BLOCK (index into blocks), else STATE (word offset) */
+#define DL_EV_BLOCK 0x80000000u
+
+typedef struct dl_block {
+    uint32_t first_vert, nverts; /* into the entry's vertex array */
+    uint32_t first_idx, nidx;    /* relative to the block's first vertex */
+    int16_t lo[3], hi[3];        /* object-space bounds of its vertices */
+} dl_block;
+
+/* Pure state-list snapshot groups (see dl_state_replay). */
+enum {
+    PS_MODE = 1u << 0,
+    PS_PROJ = 1u << 1,
+    PS_POS = 1u << 2,
+    PS_VEC = 1u << 3,
+    PS_TEX = 1u << 4,
+    PS_LDIR = 1u << 5, /* four bits, one per light */
+    PS_LCOL = 1u << 9, /* four bits */
+    PS_DIFAMB = 1u << 13,
+    PS_SPEEMI = 1u << 14,
+    PS_SHIN = 1u << 15,
+    PS_ATTR = 1u << 16,
+    PS_TEXP = 1u << 17,
+    PS_PLTT = 1u << 18,
+    PS_VP = 1u << 19,
+    PS_COLOR = 1u << 20,
+};
+
+typedef struct dl_state {
+    uint32_t mask, commands;
+    uint32_t split;      /* words covered: up to the last packed command word */
+    uint32_t first_tail; /* first event after the split */
+    int mode;
+    kj_g3_mtx proj, pos, vec, tex;
+    int32_t light_dir[4][3], light_half[4][3];
+    uint16_t light_color[4];
+    uint16_t diffuse, ambient, specular, emission, color;
+    bool use_shininess;
+    uint32_t shininess[32];
+    uint32_t attr_pending, tex_param, tex_pltt, viewport;
+} dl_state;
+
+typedef struct dl_entry {
+    const uint32_t *ptr;
+    uint32_t count;
+    bool recorded;
+    bool fixed_clip;      /* no matrix command inside: one clip matrix for all blocks */
+    int16_t lo[3], hi[3]; /* bounds of every retained block */
+    bool never;           /* proven unrecordable for this content */
+    bool command_plan;    /* events contain decoded commands, not baked vertex blocks */
+    bool vertex_plan;
+    int16_t coord_key[3];
+    int16_t (*coords)[3];
+    uint32_t ncoords, cap_coords;
+    bool needs_light; /* seen lighting its normals: key on lighting state */
+    /* GPU lighting: a lit list that cannot bake (it relights under its own
+     * matrix changes or shares strip vertices) or whose lighting key keeps
+     * changing (animated vector matrix) runs as a live vertex plan lit on
+     * the PICA. Churned lists retry baking every 64 pictures. */
+    bool gpu_lit, gpu_churn;
+    uint8_t key_misses;
+#ifndef HGSS_PROFILE_OFF
+    uint32_t reject_mask; /* persistent reason for never, even in later windows */
+#endif
+    /* Dependencies for entry active/pending light enables (two bits).
+     * A lit NORMAL overwrites colour; an unlit NORMAL leaves it inherited. */
+    uint32_t reads[4];
+    uint32_t *words;
+    uint32_t *layout; /* command-word offsets in words (see dl_layout_plan) */
+    uint32_t nlayout, cap_layout;
+    dl_key key;
+    bool lit, texgen;
+    dl_exit exit;
+    uint32_t *events;
+    uint32_t nevents;
+    dl_block *blocks;
+    uint32_t nblocks;
+    kj_g3_vertex *verts;
+    uint32_t nverts;
+    uint16_t *idx;
+    uint32_t nidx;
+    uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
+    uint32_t bytes;
+    uint32_t last_frame;
+    dl_state *snap; /* pure state list: its final state (arena) */
+} dl_entry;
+
+/* The store is the only owner of the bump arena relationship. These mirror
+ * the arena's contracts exactly; callers keep their existing capacities. */
+void *kj_g3_dl_store_alloc(uint32_t bytes);
+bool kj_g3_dl_store_reserve(void **ptr, uint32_t *cap, uint32_t need, uint32_t elem);
+uint32_t kj_g3_dl_store_used(void);
+
+/* Identity + word-count lookup, first empty slot, then deterministic
+ * eight-probe LRU replacement. Returns NULL only if every probed slot is
+ * occupied (the caller then decodes live). */
+dl_entry *kj_g3_dl_store_lookup(const uint32_t *ptr, uint32_t count);
+/* Wholesale cache flush: clears entries and rewinds the bump arena. */
+void kj_g3_dl_store_reset(void);
+/* Arena release plus entry clear; the live engine clears borrowed buffers. */
+void kj_g3_dl_store_shutdown(void);
+/* Reporting-boundary flush count (returns and resets it). */
+uint32_t kj_g3_dl_store_take_flushes(void);
+
+#endif
