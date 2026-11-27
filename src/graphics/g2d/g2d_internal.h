@@ -99,6 +99,13 @@ bool kj_g2d_cache_alloc(kj_g2d_layer_cache *lc);
 void kj_g2d_layer_cache_reset(kj_g2d_layer_cache *lc);
 bool kj_g2d_chars_same(const kj_g2d_layer_cache *lc, const uint8_t *vram);
 void kj_g2d_chars_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t lo, uint32_t hi);
+/* BG map snapshots are logical byte ranges that may wrap at the end of BG
+ * VRAM; both bytes and lengths are in bytes. The retained module owns the
+ * snapshot buffer and the exact comparison; the compositor decides reuse. */
+bool kj_g2d_map_matches(const kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_size,
+                        uint32_t offset, uint32_t length);
+void kj_g2d_map_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_size,
+                     uint32_t offset, uint32_t length);
 
 /* g2d_effects.c: DS window/blend/brightness state and passes. */
 typedef struct kj_g2d_fx {

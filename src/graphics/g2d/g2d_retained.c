@@ -67,3 +67,52 @@ void kj_g2d_chars_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t lo,
     lc->char_lo = lo;
     lc->char_len = len;
 }
+
+/* A text BG's map is decoded with address & (vram_size - 1), so its logical
+ * byte range can wrap. Split it before any pointer arithmetic: reading
+ * vram + offset for the full length would leave the allocation. Validate the
+ * lengths before subtracting them (Coffeepot §8). */
+static bool map_segments(uint32_t vram_size, uint32_t offset, uint32_t length, uint32_t *first,
+                         uint32_t *second) {
+    if (vram_size == 0u || offset >= vram_size || length > KJ_G2D_MAP_MAX || length > vram_size) {
+        return false;
+    }
+    if (length <= vram_size - offset) {
+        *first = length;
+        *second = 0u;
+    } else {
+        *first = vram_size - offset;
+        *second = length - *first;
+    }
+    return true;
+}
+
+bool kj_g2d_map_matches(const kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_size,
+                        uint32_t offset, uint32_t length) {
+    uint32_t first, second;
+    if (!map_segments(vram_size, offset, length, &first, &second) || lc->map_off != offset ||
+        lc->map_len != length) {
+        return false;
+    }
+    if (memcmp(lc->map, vram + offset, first) != 0) {
+        return false;
+    }
+    return second == 0u || memcmp(lc->map + first, vram, second) == 0;
+}
+
+void kj_g2d_map_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_size,
+                     uint32_t offset, uint32_t length) {
+    uint32_t first, second;
+    if (!map_segments(vram_size, offset, length, &first, &second)) {
+        lc->valid = false;
+        lc->map_off = 0u;
+        lc->map_len = 0u;
+        return;
+    }
+    memcpy(lc->map, vram + offset, first);
+    if (second != 0u) {
+        memcpy(lc->map + first, vram, second);
+    }
+    lc->map_off = offset;
+    lc->map_len = length;
+}
