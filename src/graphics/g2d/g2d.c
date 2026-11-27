@@ -451,9 +451,8 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     text_key(c, bg, key);
     text_map_range(c, bg, &moff, &mlen);
     const uint8_t *ext = text_ext_src(c, bg);
-    if (lc->valid && memcmp(lc->key, key, 16) == 0 && memcmp(lc->pal, pal, 512) == 0 &&
-        kj_g2d_map_matches(lc, c->bg_vram, c->bg_vram_size, moff, mlen) && lc->ext_src == ext &&
-        (ext == NULL || memcmp(lc->ext, ext, 0x2000) == 0) && kj_g2d_chars_same(lc, c->bg_vram)) {
+    const kj_g2d_bg_cache_source src = {key, pal, c->bg_vram, c->bg_vram_size, moff, mlen, ext};
+    if (kj_g2d_bg_cache_matches(lc, &src)) {
         out->base = lc->quads;
         out->count = lc->count;
         band->base = lc->band;
@@ -485,15 +484,7 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     r.cap = KJ_G2D_CACHE_QUADS;
     r.slots = lc->slots;
     kj_g2d_text_bg(c, bg, &r);
-    lc->valid = true;
-    memcpy(lc->key, key, 16);
-    memcpy(lc->pal, pal, 512);
-    kj_g2d_map_keep(lc, c->bg_vram, c->bg_vram_size, moff, mlen);
-    lc->ext_src = ext;
-    if (ext != NULL) {
-        memcpy(lc->ext, ext, 0x2000);
-    }
-    kj_g2d_chars_keep(lc, c->bg_vram, r.char_lo, r.char_hi);
+    kj_g2d_bg_cache_keep(lc, &src, r.char_lo, r.char_hi);
     lc->count = r.count;
     out->base = lc->quads;
     out->count = r.count;
@@ -522,10 +513,9 @@ static bool objs_retained(const kj_g2d_span *c, drawable sub[9]) {
     const int8_t *wide_dx = c->in->mem->oam_wide_dx;
     const bool use_wide_dx = c->battle_obj_anchors && wide_dx != NULL;
     key[6] = use_wide_dx;
-    if (lc->valid && memcmp(lc->key, key, 16) == 0 && memcmp(lc->oam, oam, 0x400) == 0 &&
-        (!use_wide_dx || memcmp(lc->oam_wide_dx, wide_dx + c->engine * 128, 128) == 0) &&
-        memcmp(lc->pal, pal, 512) == 0 && lc->ext_src == ext &&
-        (ext == NULL || memcmp(lc->ext, ext, 0x2000) == 0) && kj_g2d_chars_same(lc, c->obj_vram)) {
+    const kj_g2d_obj_cache_source src = {
+        key, oam, use_wide_dx ? wide_dx : NULL, (uint32_t)c->engine * 128u, pal, ext, c->obj_vram};
+    if (kj_g2d_obj_cache_matches(lc, &src)) {
         for (int i = 0; i < 9; ++i) {
             sub[i].base = lc->quads + lc->sub_first[i] * 4u;
             sub[i].count = lc->sub_count[i];
@@ -555,18 +545,7 @@ static bool objs_retained(const kj_g2d_span *c, drawable sub[9]) {
             hi = r.char_hi > hi ? r.char_hi : hi;
         }
     }
-    lc->valid = true;
-    memcpy(lc->key, key, 16);
-    memcpy(lc->oam, oam, 0x400);
-    if (use_wide_dx) {
-        memcpy(lc->oam_wide_dx, wide_dx + c->engine * 128, 128);
-    }
-    memcpy(lc->pal, pal, 512);
-    lc->ext_src = ext;
-    if (ext != NULL) {
-        memcpy(lc->ext, ext, 0x2000);
-    }
-    kj_g2d_chars_keep(lc, c->obj_vram, lo == UINT32_MAX ? 0 : lo, hi);
+    kj_g2d_obj_cache_keep(lc, &src, lo == UINT32_MAX ? 0 : lo, hi);
     lc->count = used;
     for (int i = 0; i < 9; ++i) {
         sub[i].base = lc->quads + lc->sub_first[i] * 4u;
