@@ -21,6 +21,11 @@
 
 #include SOURCE
 
+#ifndef HGSS_PROFILE_OFF
+/* The fixture does not link perf.c; the counters are plain storage here. */
+uint32_t kj_perf_counts[KJ_COUNT_COUNT];
+#endif
+
 bool C3D_TexInit(C3D_Tex *tex, u16 width, u16 height, GPU_TEXCOLOR fmt) {
     const size_t bytes = (size_t)width * height * (fmt == GPU_RGBA8 ? 4u : 2u);
     tex->data = malloc(bytes);
@@ -269,6 +274,60 @@ static void test_new_entry_requires_palette(void) {
     printf("PASS a new entry waits for its palette bank\n");
 }
 
+#ifndef HGSS_PROFILE_OFF
+/* The counter is logical bytes compared, not bytes copied or an estimate of
+ * memcmp's early exits. Map all six slots so the expected totals are exact. */
+static void test_palette_accounting(void) {
+    setup();
+    set_bank(5, true, 0x60000, 3, 2); /* palette slot 4 */
+    set_bank(6, true, 0x80000, 3, 3); /* palette slot 5 */
+    next_frame();
+    kj_tex_stats s;
+    kj_tex_take_stats(&s); /* drain population without resetting the cache */
+
+    next_frame();
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 6u * 0x4000u);
+    assert(s.palette_bytes_copied == 0);
+    assert(s.palette_generation_bumps == 0);
+
+    for (int i = 0; i < 6; ++i) {
+        next_frame();
+        kj_tex_take_stats(&s);
+        assert(s.palette_bytes_compared == 6u * 0x4000u);
+        assert(s.palette_generation_bumps == 0);
+    }
+
+    s_vram[0x40000] ^= 0x40; /* one mapped slot changes */
+    next_frame();
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 6u * 0x4000u);
+    assert(s.palette_bytes_copied == 0x4000u);
+    assert(s.palette_generation_bumps == 1);
+
+    s_in.banks[4].enabled = false; /* slots 0-3 unmapped, 4-5 still mapped */
+    next_frame();
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 2u * 0x4000u);
+    assert(s.palette_bytes_copied == 0);
+    assert(s.palette_generation_bumps == 1);
+
+    s_in.banks[4].enabled = true; /* initial snapshots, not comparisons */
+    next_frame();
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 2u * 0x4000u);
+    assert(s.palette_bytes_copied == 4u * 0x4000u);
+    assert(s.palette_generation_bumps == 1);
+
+    next_frame();
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 6u * 0x4000u);
+    assert(s.palette_bytes_copied == 0);
+    assert(s.palette_generation_bumps == 0);
+    printf("PASS palette bytes compared/copied and generation bumps\n");
+}
+#endif
+
 int main(void) {
     test_indexed_palette_change();
     test_compressed_palette_only_change();
@@ -276,6 +335,9 @@ int main(void) {
     test_unmapped_palette_keeps_image_then_recovers();
     test_failed_refresh_then_success();
     test_new_entry_requires_palette();
+#ifndef HGSS_PROFILE_OFF
+    test_palette_accounting();
+#endif
     printf("PASS texture cache: all cases\n");
     return 0;
 }

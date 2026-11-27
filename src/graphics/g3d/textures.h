@@ -18,7 +18,10 @@ C3D_Tex *kj_tex_get(uint32_t tex_param, uint32_t pltt_base);
 
 typedef struct kj_tex_stats {
     uint32_t uploads, compared_bytes, full, missing_bank;
-    uint32_t palette_bytes_compared, palette_generation_bumps, format5_entries;
+    /* palette_bytes_compared is the logical bytes submitted to a content
+     * memcmp; palette_bytes_copied counts snapshot writes instead. */
+    uint32_t palette_bytes_compared, palette_bytes_copied;
+    uint32_t palette_generation_bumps, format5_entries;
 } kj_tex_stats;
 void kj_tex_take_stats(kj_tex_stats *out);
 /* Copy the counters without resetting them (diagnostics only). */

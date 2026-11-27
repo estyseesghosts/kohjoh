@@ -116,6 +116,7 @@ static void palette_generation_update(void) {
     bool changed = false;
 #ifndef HGSS_PROFILE_OFF
     uint32_t bytes_compared = 0;
+    uint32_t bytes_copied = 0;
 #endif
     for (unsigned s = 0; s < PAL_SLOT_COUNT; ++s) {
         const uint8_t *slot = s_pal_slot[s];
@@ -129,15 +130,19 @@ static void palette_generation_update(void) {
         if (!s_pal_snapshot_valid[s]) {
             memcpy(s_pal_snapshot[s], slot, PAL_SLOT_BYTES);
 #ifndef HGSS_PROFILE_OFF
-            bytes_compared += PAL_SLOT_BYTES;
+            bytes_copied += PAL_SLOT_BYTES; /* a snapshot write is not a comparison */
 #endif
             s_pal_snapshot_valid[s] = true;
             changed = true;
             continue;
         }
+#ifndef HGSS_PROFILE_OFF
+        /* Count the logical comparison whether or not it says "equal". */
+        bytes_compared += PAL_SLOT_BYTES;
+#endif
         if (memcmp(s_pal_snapshot[s], slot, PAL_SLOT_BYTES) != 0) {
 #ifndef HGSS_PROFILE_OFF
-            bytes_compared += 2u * PAL_SLOT_BYTES; /* the compare and the refresh */
+            bytes_copied += PAL_SLOT_BYTES;
 #endif
             memcpy(s_pal_snapshot[s], slot, PAL_SLOT_BYTES);
             changed = true;
@@ -145,6 +150,7 @@ static void palette_generation_update(void) {
     }
 #ifndef HGSS_PROFILE_OFF
     s_stats.palette_bytes_compared += bytes_compared;
+    s_stats.palette_bytes_copied += bytes_copied;
 #endif
     if (changed) {
         ++s_pal_gen;

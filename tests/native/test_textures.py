@@ -47,22 +47,24 @@ def main():
         tmp = Path(tmp)
         (tmp / "3ds.h").write_text(THREE_DS_H)
         (tmp / "citro3d.h").write_text(CITRO3D_H)
-        exe = tmp / "texture_cache_test.exe"
-        args = [
-            cc,
-            "-std=gnu11",
-            "-O2",
-            "-Wall",
-            "-Wextra",
-            "-DHGSS_PROFILE_OFF",
-            f'-DSOURCE="{source}"',
-            "-I", tmp.as_posix(),
-            "-I", (ROOT / "src").as_posix(),
-            (ROOT / "tests/native/texture_cache_test.c").as_posix(),
-            "-o", exe.as_posix(),
-        ]
-        subprocess.run(args, cwd=ROOT, check=True)
-        subprocess.run([exe.as_posix()], cwd=ROOT, check=True)
+        for label, defines in (("normal", ["-DHGSS_PROFILE_OFF"]), ("profiling", [])):
+            exe = tmp / f"texture_cache_test_{label}.exe"
+            args = [
+                cc,
+                "-std=gnu11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                *defines,
+                f'-DSOURCE="{source}"',
+                "-I", tmp.as_posix(),
+                "-I", (ROOT / "src").as_posix(),
+                (ROOT / "tests/native/texture_cache_test.c").as_posix(),
+                "-o", exe.as_posix(),
+            ]
+            subprocess.run(args, cwd=ROOT, check=True)
+            print(f"== texture cache: {label} configuration", flush=True)
+            subprocess.run([exe.as_posix()], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
