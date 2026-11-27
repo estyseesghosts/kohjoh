@@ -22,7 +22,7 @@
 
 #include "kj_field_view.h"
 #include "kj_g3.h"
-#include "kj_g3_arena.h"
+#include "kj_g3_dl_internal.h"
 #include "kj_g3_matrix.h"
 #include "kj_lighting.h"
 
@@ -1949,124 +1949,9 @@ static u32 s_fifo_calls;
  * blocks (skinned strips).
  */
 
-#define DL_SLOTS 1024u
-#define DL_MIN_WORDS 16u
-#define DL_MAX_EVENTS 4096u
-
-typedef struct dl_key {
-    uint32_t attr_pending, attr, tex_param, tex_pltt, viewport;
-    uint32_t color, coord01, coord2;
-    int32_t texcoord[2], texcoord_raw[2];
-    uint32_t mtx_mode;
-    int32_t texm[4][4];
-    int32_t vec[3][3];
-    int32_t light_dir[4][3], light_half[4][3];
-    uint32_t light_color[4];
-    uint32_t material[4];
-    uint32_t use_shininess;
-    uint32_t shininess[32];
-} dl_key;
-
-typedef struct dl_exit {
-    uint16_t color;
-    int16_t coord[3];
-    int32_t texcoord[2], texcoord_raw[2];
-    bool in_begin;
-    int primitive;
-    uint32_t prim_count, strip_parity;
-    uint32_t prim_rel[4];
-    bool prim_valid;
-} dl_exit;
-
-/* event: high bit set = BLOCK (index into blocks), else STATE (word offset) */
-#define DL_EV_BLOCK 0x80000000u
-
-typedef struct dl_block {
-    uint32_t first_vert, nverts; /* into the entry's vertex array */
-    uint32_t first_idx, nidx;    /* relative to the block's first vertex */
-    int16_t lo[3], hi[3];        /* object-space bounds of its vertices */
-} dl_block;
-
-/* Pure state-list snapshot groups (see dl_state_replay). */
-enum {
-    PS_MODE = 1u << 0,
-    PS_PROJ = 1u << 1,
-    PS_POS = 1u << 2,
-    PS_VEC = 1u << 3,
-    PS_TEX = 1u << 4,
-    PS_LDIR = 1u << 5, /* four bits, one per light */
-    PS_LCOL = 1u << 9, /* four bits */
-    PS_DIFAMB = 1u << 13,
-    PS_SPEEMI = 1u << 14,
-    PS_SHIN = 1u << 15,
-    PS_ATTR = 1u << 16,
-    PS_TEXP = 1u << 17,
-    PS_PLTT = 1u << 18,
-    PS_VP = 1u << 19,
-    PS_COLOR = 1u << 20,
-};
-
-typedef struct dl_state {
-    uint32_t mask, commands;
-    uint32_t split;      /* words covered: up to the last packed command word */
-    uint32_t first_tail; /* first event after the split */
-    int mode;
-    kj_g3_mtx proj, pos, vec, tex;
-    int32_t light_dir[4][3], light_half[4][3];
-    uint16_t light_color[4];
-    uint16_t diffuse, ambient, specular, emission, color;
-    bool use_shininess;
-    uint32_t shininess[32];
-    uint32_t attr_pending, tex_param, tex_pltt, viewport;
-} dl_state;
-
-/* Unrecordable lists recheck their content once per this many pictures */
-#define DL_NEVER_RECHECK_MASK 63u
-
-typedef struct dl_entry {
-    const uint32_t *ptr;
-    uint32_t count;
-    bool recorded;
-    bool fixed_clip;      /* no matrix command inside: one clip matrix for all blocks */
-    int16_t lo[3], hi[3]; /* bounds of every retained block */
-    bool never;           /* proven unrecordable for this content */
-    bool command_plan;    /* events contain decoded commands, not baked vertex blocks */
-    bool vertex_plan;
-    int16_t coord_key[3];
-    int16_t (*coords)[3];
-    uint32_t ncoords, cap_coords;
-    bool needs_light; /* seen lighting its normals: key on lighting state */
-    /* GPU lighting: a lit list that cannot bake (it relights under its own
-     * matrix changes or shares strip vertices) or whose lighting key keeps
-     * changing (animated vector matrix) runs as a live vertex plan lit on
-     * the PICA. Churned lists retry baking every 64 pictures. */
-    bool gpu_lit, gpu_churn;
-    uint8_t key_misses;
-#ifndef HGSS_PROFILE_OFF
-    uint32_t reject_mask; /* persistent reason for never, even in later windows */
-#endif
-    /* Dependencies for entry active/pending light enables (two bits).
-     * A lit NORMAL overwrites colour; an unlit NORMAL leaves it inherited. */
-    uint32_t reads[4];
-    uint32_t *words;
-    uint32_t *layout; /* command-word offsets in words (see dl_layout_plan) */
-    uint32_t nlayout, cap_layout;
-    dl_key key;
-    bool lit, texgen;
-    dl_exit exit;
-    uint32_t *events;
-    uint32_t nevents;
-    dl_block *blocks;
-    uint32_t nblocks;
-    kj_g3_vertex *verts;
-    uint32_t nverts;
-    uint16_t *idx;
-    uint32_t nidx;
-    uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
-    uint32_t bytes;
-    uint32_t last_frame;
-    dl_state *snap; /* pure state list: its final state (arena) */
-} dl_entry;
+/* Entry types, slot constants, and the storage contract live in the private
+ * kj_g3_dl_internal.h boundary; kj_g3_dl_store.c owns the entry array and its
+ * replacement policy. Live recording state stays here. */
 
 /* Recording state (one list at a time; lists do not nest). */
 typedef struct dl_rec {
@@ -2080,31 +1965,24 @@ typedef struct dl_rec {
     uint32_t v0, i0;                       /* frame positions at list start */
 } dl_rec;
 
-static dl_entry s_dl[DL_SLOTS];
-
 /* All recordings live in one bump arena, flushed wholesale when full: no
  * per-list heap traffic (thousands of small malloc/free pairs a frame), and
- * no per-entry ownership to get wrong. */
-static uint32_t s_dl_flushes;
-
+ * no per-entry ownership to get wrong. The store module owns the arena
+ * relationship; this file only borrows its allocations. */
 static void *dl_alloc(uint32_t n) {
-    return kj_g3_arena_alloc(n);
+    return kj_g3_dl_store_alloc(n);
 }
 
 static void dl_flush_all(void) {
-    memset(s_dl, 0, sizeof(s_dl));
-    kj_g3_arena_reset();
-#ifndef HGSS_PROFILE_OFF
-    ++s_dl_flushes;
-#endif
+    kj_g3_dl_store_reset();
 }
 
 void kj_g3_shutdown(void) {
-    /* G3-owned storage only: the display-list arena. The two vertex/index
-     * buffer pairs are allocated and owned by the renderer (kj_g3_storage)
-     * and are only borrowed here, so clear the borrow rather than free it. */
-    kj_g3_arena_release();
-    memset(s_dl, 0, sizeof(s_dl));
+    /* G3-owned storage only: the display-list arena and cache entries. The
+     * two vertex/index buffer pairs are allocated and owned by the renderer
+     * (kj_g3_storage) and are only borrowed here, so clear the borrow rather
+     * than free it. */
+    kj_g3_dl_store_shutdown();
     for (int i = 0; i < 2; ++i) {
         s_buf[i].verts = NULL;
         s_buf[i].indices = NULL;
@@ -2569,20 +2447,11 @@ static bool dl_key_matches(const dl_key *k, bool lit, bool texgen, uint32_t read
     return !s_use_shininess || memcmp(k->shininess, s_shininess, sizeof(k->shininess)) == 0;
 }
 
+/* One lookup per eligible list on the FIFO path. The eight-probe replacement
+ * policy and the entry array belong to the store; the caller keeps the
+ * pointer-identity plus word-count validation next to the live decode state. */
 static dl_entry *dl_slot(const uint32_t *ptr, uint32_t count) {
-    const uint32_t h = (uint32_t)(((uintptr_t)ptr >> 2) * 2654435761u ^ count * 40503u);
-    uint32_t i = h & (DL_SLOTS - 1u);
-    dl_entry *victim = NULL;
-    for (uint32_t n = 0; n < 8; ++n, i = (i + 1u) & (DL_SLOTS - 1u)) {
-        dl_entry *e = &s_dl[i];
-        if ((e->ptr == ptr && e->count == count) || e->ptr == NULL) {
-            return e;
-        }
-        if (victim == NULL || e->last_frame < victim->last_frame) {
-            victim = e;
-        }
-    }
-    return victim;
+    return kj_g3_dl_store_lookup(ptr, count);
 }
 
 /* The recording's storage stays with the entry (capacities in cap_*): a list
@@ -2599,25 +2468,11 @@ static void dl_drop_recording(dl_entry *e) {
     e->vertex_plan = false;
 }
 
-/* Room for need elements in *ptr: the existing storage if large enough. */
+/* Room for need elements in *ptr: the existing storage if large enough. The
+ * store owns the bounded arena arithmetic; this wrapper keeps the record path
+ * close to the frame state that supplies the capacities. */
 static bool dl_reserve(void **ptr, uint32_t *cap, uint32_t need, uint32_t elem) {
-    if (need <= *cap) {
-        return true;
-    }
-    if (elem == 0u || need > UINT32_MAX / elem) {
-        return false;
-    }
-    const uint32_t bytes = need * elem;
-    if (bytes > UINT32_MAX - 3u) { /* the arena rounds the request up by 3 */
-        return false;
-    }
-    void *p = dl_alloc(bytes);
-    if (p == NULL) {
-        return false;
-    }
-    *ptr = p;
-    *cap = need;
-    return true;
+    return kj_g3_dl_store_reserve(ptr, cap, need, elem);
 }
 
 static void dl_free(dl_entry *e) {
@@ -4116,13 +3971,13 @@ void kj_g3_dl_take_stats_and_log(uint32_t *hits, uint32_t *misses, uint32_t *unc
     *hits = s_dl_hits;
     *misses = s_dl_misses;
     *uncacheable = s_dl_uncacheable;
-    *bytes = kj_g3_arena_used();
+    *bytes = kj_g3_dl_store_used();
+    const uint32_t flushes = kj_g3_dl_store_take_flushes();
     NitroPort_Log("[dlwhy] batch-in-block %lu shared-verts %lu straddle/drops %lu lit+matrix %lu "
                   "swap %lu open-prim %lu flushes %lu",
                   (unsigned long)s_dl_why[0], (unsigned long)s_dl_why[1],
                   (unsigned long)s_dl_why[2], (unsigned long)s_dl_why[3],
-                  (unsigned long)s_dl_why[4], (unsigned long)s_dl_why[5],
-                  (unsigned long)s_dl_flushes);
+                  (unsigned long)s_dl_why[4], (unsigned long)s_dl_why[5], (unsigned long)flushes);
     NitroPort_Log("[dlcov] bypass: small %lu split %lu open-begin %lu (begin first %lu)",
                   (unsigned long)s_dl_cov[DLC_SMALL], (unsigned long)s_dl_cov[DLC_SPLIT],
                   (unsigned long)s_dl_cov[DLC_BEGIN], (unsigned long)s_dl_cov[DLC_BEGIN_FIRST]);
@@ -4132,7 +3987,6 @@ void kj_g3_dl_take_stats_and_log(uint32_t *hits, uint32_t *misses, uint32_t *unc
                   (unsigned long)s_dl_cov[DLC_HIT], (unsigned long)s_dl_cov[DLC_KEY]);
     memset(s_dl_cov, 0, sizeof(s_dl_cov));
     memset(s_dl_why, 0, sizeof(s_dl_why));
-    s_dl_flushes = 0;
     (void)s_dl_bytes;
     s_dl_hits = s_dl_misses = s_dl_uncacheable = 0;
 }
