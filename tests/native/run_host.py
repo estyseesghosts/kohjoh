@@ -41,6 +41,45 @@ def build_and_run(name, sources, includes, extra=(), link_extra=()):
         run([exe])
 
 
+def git(*args, check=True):
+    cmd = ["git", *[str(a) for a in args]]
+    if check:
+        return subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
+    return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True).stdout.strip()
+
+
+def branch_reference():
+    """Resolve the true merge base with main for the full-branch differential.
+
+    Never fall back to HEAD: a comparison of the tree with itself proves
+    nothing. An explicit KJ_BRANCH_REFERENCE wins; otherwise derive the merge
+    base from the PR base or origin/main.
+    """
+    explicit = os.environ.get("KJ_BRANCH_REFERENCE")
+    if explicit:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{explicit}^{{commit}}"],
+            cwd=ROOT, text=True).strip()
+
+    base = os.environ.get("GITHUB_BASE_SHA") or os.environ.get("BASE_SHA")
+    if not base:
+        if subprocess.run(["git", "rev-parse", "--verify", "origin/main^{commit}"],
+                          cwd=ROOT, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode != 0:
+            raise SystemExit(
+                "error: no PR base and no origin/main; cannot resolve the branch base")
+        base = "origin/main"
+    try:
+        sha = git("merge-base", base, "HEAD")
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"error: cannot compute merge base of {base} and HEAD") from exc
+    head = git("rev-parse", "HEAD")
+    if sha == head:
+        raise SystemExit(
+            "error: branch base resolves to HEAD; refusing to compare the tree with itself")
+    return sha
+
+
 def build_and_run_perf():
     with tempfile.TemporaryDirectory(prefix="kohjoh-perf-") as tmp:
         tmp = Path(tmp)
@@ -88,10 +127,24 @@ def main():
     for script in ("test_textures.py", "test_wideart.py", "test_blend_order.py",
                    "test_save_backend.py", "test_save_import.py",
                    "test_touch_tp.py", "visibility_test.py", "pica_lighting_test.py",
-                   "test_script_input.py"):
+                   "test_script_input.py", "test_hotpath_gate.py"):
         run([sys.executable, ROOT / "tests/native" / script])
 
+    print("== differential: adjacent reference", flush=True)
     run([sys.executable, ROOT / "tests/native/check_hotpaths.py"])
+
+    summary = []
+    if os.environ.get("KJ_CHECK_BRANCH_BASE"):
+        reference = branch_reference()
+        print(f"== differential: full branch reference {reference}", flush=True)
+        run([sys.executable, ROOT / "tests/native/check_hotpaths.py",
+             "--reference", reference])
+        summary.append(f"branch reference {reference}")
+    summary.append(f"current {git('rev-parse', 'HEAD')}")
+    summary.append(f"adjacent reference {git('rev-parse', '--verify', 'HEAD^')}")
+    summary.append(f"compiler {CC}")
+    summary.append("configurations: host gnu11 -O2; normal/profile differential modes")
+    print("== host gate summary: " + "; ".join(summary), flush=True)
 
 
 if __name__ == "__main__":

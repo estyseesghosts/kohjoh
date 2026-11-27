@@ -31,6 +31,7 @@ jobs:
       - name: Run native regression suite
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          KJ_CHECK_BRANCH_BASE: "1"
         run: |
           if [ -n "$BASE_SHA" ]; then
             export KJ_REFERENCE="$BASE_SHA"
