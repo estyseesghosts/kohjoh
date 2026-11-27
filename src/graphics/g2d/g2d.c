@@ -268,10 +268,11 @@ static void text_map_range(const kj_g2d_span *c, int bg, uint32_t *off, uint32_t
     }
     const unsigned size = cnt >> 14;
     *off = scr & (c->bg_vram_size - 1u);
+    /* Logical length, not the bytes remaining to the VRAM boundary: the
+     * decoder addresses map entries with `& (bg_vram_size - 1)`, so a map
+     * crossing the end consumes bytes at the start of VRAM too. The retained
+     * snapshot must cover both segments. */
     *len = (size == 0 ? 1u : size == 3 ? 4u : 2u) * 0x800u;
-    if (*off + *len > c->bg_vram_size) {
-        *len = c->bg_vram_size - *off;
-    }
 }
 
 static const uint8_t *text_ext_src(const kj_g2d_span *c, int bg) {
@@ -450,10 +451,9 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     text_key(c, bg, key);
     text_map_range(c, bg, &moff, &mlen);
     const uint8_t *ext = text_ext_src(c, bg);
-    if (lc->valid && memcmp(lc->key, key, 16) == 0 && lc->map_off == moff && lc->map_len == mlen &&
-        memcmp(lc->pal, pal, 512) == 0 && memcmp(lc->map, c->bg_vram + moff, mlen) == 0 &&
-        lc->ext_src == ext && (ext == NULL || memcmp(lc->ext, ext, 0x2000) == 0) &&
-        kj_g2d_chars_same(lc, c->bg_vram)) {
+    if (lc->valid && memcmp(lc->key, key, 16) == 0 && memcmp(lc->pal, pal, 512) == 0 &&
+        kj_g2d_map_matches(lc, c->bg_vram, c->bg_vram_size, moff, mlen) && lc->ext_src == ext &&
+        (ext == NULL || memcmp(lc->ext, ext, 0x2000) == 0) && kj_g2d_chars_same(lc, c->bg_vram)) {
         out->base = lc->quads;
         out->count = lc->count;
         band->base = lc->band;
@@ -488,9 +488,7 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     lc->valid = true;
     memcpy(lc->key, key, 16);
     memcpy(lc->pal, pal, 512);
-    lc->map_off = moff;
-    lc->map_len = mlen;
-    memcpy(lc->map, c->bg_vram + moff, mlen);
+    kj_g2d_map_keep(lc, c->bg_vram, c->bg_vram_size, moff, mlen);
     lc->ext_src = ext;
     if (ext != NULL) {
         memcpy(lc->ext, ext, 0x2000);
