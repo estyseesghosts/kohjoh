@@ -23,8 +23,8 @@ typedef struct kj_tex_stats {
     uint32_t palette_bytes_compared, palette_bytes_copied;
     uint32_t palette_generation_bumps, format5_entries;
 } kj_tex_stats;
+/* Collect one reporting window: cumulative fields transfer and reset;
+ * format5_entries is a snapshot recomputed here, not a window total. */
 void kj_tex_take_stats(kj_tex_stats *out);
-/* Copy the counters without resetting them (diagnostics only). */
-void kj_tex_peek_stats(kj_tex_stats *out);
 
 #endif

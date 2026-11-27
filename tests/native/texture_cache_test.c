@@ -328,6 +328,50 @@ static void test_palette_accounting(void) {
 }
 #endif
 
+#ifndef HGSS_PROFILE_OFF
+static uint32_t live_format5_entries(void) {
+    uint32_t n = 0;
+    for (int i = 0; i < CACHE_ENTRIES; ++i) {
+        if (s_cache[i].used && s_cache[i].fmt == 5) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+static void test_format5_occupancy(void) {
+    setup();
+    fill_compressed();
+    kj_tex_stats s;
+    kj_tex_take_stats(&s);
+    assert(s.format5_entries == 0);
+
+    for (uint32_t i = 0; i < 4u; ++i) {
+        assert(kj_tex_get(tex_param(5, 0, 0, i * 8u), 0) != NULL);
+    }
+    kj_tex_take_stats(&s);
+    assert(s.format5_entries == 4u && s.format5_entries == live_format5_entries());
+
+    /* A second take with no intervening frame keeps the snapshot and clears
+     * only the cumulative window counters. */
+    kj_tex_take_stats(&s);
+    assert(s.format5_entries == 4u);
+    assert(s.uploads == 0 && s.palette_generation_bumps == 0);
+
+    /* Overflow the 384-entry table and then replace an existing entry. */
+    for (uint32_t i = 4u; i < 400u; ++i) {
+        (void)kj_tex_get(tex_param(5, 0, 0, i * 8u), 0);
+    }
+    kj_tex_take_stats(&s);
+    assert(s.format5_entries == live_format5_entries());
+    assert(s.format5_entries <= CACHE_ENTRIES);
+    (void)kj_tex_get(tex_param(5, 0, 0, 8u), 0);
+    kj_tex_take_stats(&s);
+    assert(s.format5_entries == live_format5_entries());
+    printf("PASS format-5 occupancy matches the cache and survives a second take\n");
+}
+#endif
+
 int main(void) {
     test_indexed_palette_change();
     test_compressed_palette_only_change();
@@ -337,6 +381,7 @@ int main(void) {
     test_new_entry_requires_palette();
 #ifndef HGSS_PROFILE_OFF
     test_palette_accounting();
+    test_format5_occupancy();
 #endif
     printf("PASS texture cache: all cases\n");
     return 0;

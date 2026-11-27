@@ -106,6 +106,11 @@ void kj_g3d_take_stats(kj_g3d_stats *out) {
     out->tex_uploads = ts.uploads;
     out->tex_bytes_compared = ts.compared_bytes;
     out->tex_cache_full = ts.full;
+    out->tex_missing_bank = ts.missing_bank;
+    out->palette_bytes_compared = ts.palette_bytes_compared;
+    out->palette_bytes_copied = ts.palette_bytes_copied;
+    out->palette_generation_bumps = ts.palette_generation_bumps;
+    out->format5_entries = ts.format5_entries;
     memset(&s_stats, 0, sizeof(s_stats));
 }
 

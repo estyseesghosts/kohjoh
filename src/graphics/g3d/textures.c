@@ -737,7 +737,3 @@ void kj_tex_take_stats(kj_tex_stats *out) {
 #endif
     memset(&s_stats, 0, sizeof(s_stats));
 }
-
-void kj_tex_peek_stats(kj_tex_stats *out) {
-    *out = s_stats;
-}
