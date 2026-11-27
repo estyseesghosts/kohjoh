@@ -310,6 +310,12 @@ static const uint8_t *text_ext_src(const kj_g2d_span *c, int bg) {
 static const int s_text_sizes[4][2] = {{256, 256}, {512, 256}, {256, 512}, {512, 512}};
 static uint64_t s_logged_key[2][4];
 static uint32_t s_art_matched, s_art_missing;
+#ifndef HGSS_PROFILE_OFF
+/* Profile-only measurement of the exact key computation; no algorithm change. */
+static uint32_t s_key_calls[2][4];
+static uint32_t s_key_map_bytes, s_key_char_bytes, s_key_pal_bytes;
+static uint64_t s_key_ticks;
+#endif
 
 static uint64_t art_key_add(uint64_t h, uint32_t v) {
     for (int i = 0; i < 4; ++i) {
@@ -324,6 +330,9 @@ static uint64_t text_art_key(const kj_g2d_span *c, int bg) {
     const bool bpp8 = (cnt & 0x80u) != 0;
     const uint32_t entries =
         (uint32_t)(s_text_sizes[cnt >> 14][0] / 8) * (uint32_t)(s_text_sizes[cnt >> 14][1] / 8);
+#ifndef HGSS_PROFILE_OFF
+    s_key_map_bytes += entries * 2u;
+#endif
     const uint32_t mask = c->bg_vram_size - 1u;
     uint32_t char_base = ((cnt >> 2) & 15u) * 0x4000u;
     uint32_t screen_base = ((cnt >> 8) & 31u) * 0x800u;
@@ -348,6 +357,9 @@ static uint64_t text_art_key(const kj_g2d_span *c, int bg) {
         if (!(used[i >> 5] & (1u << (i & 31u)))) {
             continue;
         }
+#ifndef HGSS_PROFILE_OFF
+        s_key_char_bytes += tile_bytes;
+#endif
         for (uint32_t k = 0; k < tile_bytes; k += 4) {
             h = art_key_add(h, r32(c->bg_vram, (char_base + i * tile_bytes + k) & mask));
         }
@@ -357,17 +369,26 @@ static uint64_t text_art_key(const kj_g2d_span *c, int bg) {
     if (!bpp8) {
         for (uint32_t i = 0; i < 16; ++i) {
             for (uint32_t k = 0; (banks & (1u << i)) && k < 16; ++k) {
+#ifndef HGSS_PROFILE_OFF
+                s_key_pal_bytes += 2u;
+#endif
                 h = art_key_add(h, pal[i * 16u + k] & 0x7FFFu);
             }
         }
     } else if (ext != NULL) {
         for (uint32_t i = 0; i < 16; ++i) {
             for (uint32_t k = 0; (banks & (1u << i)) && k < 256; ++k) {
+#ifndef HGSS_PROFILE_OFF
+                s_key_pal_bytes += 2u;
+#endif
                 h = art_key_add(h, r16(ext, (i << 9) + k * 2u) & 0x7FFFu);
             }
         }
     } else {
         for (uint32_t i = 0; i < 256; ++i) {
+#ifndef HGSS_PROFILE_OFF
+            s_key_pal_bytes += 2u;
+#endif
             h = art_key_add(h, pal[i] & 0x7FFFu);
         }
     }
@@ -410,7 +431,14 @@ static uint32_t band_quads(const kj_wideart_pic *pic, int dx, kj_v2d *v) {
 
 /* A rebuilt layer's bands: its key, logged once, and its picture's quads. */
 static uint32_t layer_bands(const kj_g2d_span *c, int bg, kj_v2d *v) {
+#ifndef HGSS_PROFILE_OFF
+    const uint64_t key_start = svcGetSystemTick();
+#endif
     const uint64_t key = text_art_key(c, bg);
+#ifndef HGSS_PROFILE_OFF
+    s_key_ticks += svcGetSystemTick() - key_start;
+    ++s_key_calls[c->engine][bg];
+#endif
     const kj_wideart_pic *pic = kj_wideart_find(key);
 
     const bool fresh = s_logged_key[c->engine][bg] != key;
@@ -1108,6 +1136,16 @@ void kj_g2d_take_stats(kj_g2d_stats *out) {
     kj_g2d_counters.reused_layers = kj_g2d_reused_layers;
     kj_g2d_counters.rebuilt_layers = kj_g2d_rebuilt_layers;
     kj_g2d_counters.char_bytes_compared = kj_g2d_char_bytes_compared;
+#ifndef HGSS_PROFILE_OFF
+    memcpy(kj_g2d_counters.wide_key_calls, s_key_calls, sizeof(s_key_calls));
+    kj_g2d_counters.wide_key_map_bytes = s_key_map_bytes;
+    kj_g2d_counters.wide_key_char_bytes = s_key_char_bytes;
+    kj_g2d_counters.wide_key_pal_bytes = s_key_pal_bytes;
+    kj_g2d_counters.wide_key_ticks = s_key_ticks;
+    memset(s_key_calls, 0, sizeof(s_key_calls));
+    s_key_map_bytes = s_key_char_bytes = s_key_pal_bytes = 0;
+    s_key_ticks = 0;
+#endif
     kj_g2d_skipped_screens = kj_g2d_reused_layers = kj_g2d_rebuilt_layers = 0;
     kj_g2d_char_bytes_compared = 0;
     *out = kj_g2d_counters;

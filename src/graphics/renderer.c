@@ -367,6 +367,18 @@ static void renderer_report_window(const present_frame *f) {
                (unsigned long)(d.palette_bytes_compared / 1024u),
                (unsigned long)(d.palette_bytes_copied / 1024u),
                (unsigned long)d.palette_generation_bumps, (unsigned long)d.format5_entries);
+        /* Profile-only: this is the cost of computing wide-art keys on the
+         * retained-layer rebuild path, not game or render work. */
+        kj_log("[wide] 600 pictures: art key calls A %lu/%lu/%lu/%lu B %lu/%lu/%lu/%lu; "
+               "input KiB map %lu char %lu pal %lu; key time %.0f us "
+               "(retained reuse skips the key)",
+               (unsigned long)g.wide_key_calls[0][0], (unsigned long)g.wide_key_calls[0][1],
+               (unsigned long)g.wide_key_calls[0][2], (unsigned long)g.wide_key_calls[0][3],
+               (unsigned long)g.wide_key_calls[1][0], (unsigned long)g.wide_key_calls[1][1],
+               (unsigned long)g.wide_key_calls[1][2], (unsigned long)g.wide_key_calls[1][3],
+               (unsigned long)(g.wide_key_map_bytes / 1024u),
+               (unsigned long)(g.wide_key_char_bytes / 1024u),
+               (unsigned long)(g.wide_key_pal_bytes / 1024u), (double)g.wide_key_ticks * us);
         {
             GSPGPU_PerfLog now;
             unsigned long p3d = 0, ppf = 0, psc = 0;
