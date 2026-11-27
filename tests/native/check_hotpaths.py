@@ -19,6 +19,38 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 
 
+def run(args):
+    return subprocess.check_output([str(x) for x in args], cwd=root, text=True).strip()
+
+
+def resolve_reference(spec):
+    """Resolve a reference to a commit SHA; a missing reference is an error.
+
+    A differential that silently compares the tree with itself proves nothing
+    (Coffeepot §17), so never turn a failed lookup into a default.
+    """
+    try:
+        return run(["git", "rev-parse", "--verify", f"{spec}^{{commit}}"])
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"error: reference {spec!r} is not a commit in this checkout") from exc
+
+
+def verify_reference_runtime(ref):
+    """The 'before' side needs the reference's own G3 sources and headers."""
+    try:
+        names = run(["git", "ls-tree", "-r", "--name-only", ref, "--", "src/runtime"]).splitlines()
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"error: cannot read src/runtime from reference {ref!r}") from exc
+    if not any(name.endswith("kj_g3.c") for name in names):
+        raise SystemExit(f"error: reference {ref!r} has no src/runtime/kj_g3.c")
+
+
+def require_equal(name, left, right):
+    """A comparison gate that cannot be compiled away with -O."""
+    if left != right:
+        raise SystemExit(f"FAIL {name}: {left!r} != {right!r}")
+
+
 def default_reference():
     explicit = os.environ.get("KJ_REFERENCE") or os.environ.get("GITHUB_BASE_SHA")
     if explicit:
@@ -39,10 +71,16 @@ def default_reference():
 a = argparse.ArgumentParser()
 a.add_argument('--reference', default=default_reference())
 a.add_argument('--cc', default=shutil.which('gcc') or 'C:/devkitPro/msys2/usr/bin/gcc.exe')
+a.add_argument('--expect-hash', nargs=2, metavar=('MODE', 'HASH'), default=None,
+               help='fail unless MODE prints this hash (used by the gate tests)')
 a = a.parse_args()
 
-def run(args):
-    return subprocess.check_output([str(x) for x in args], cwd=root, text=True).strip()
+reference_sha = resolve_reference(a.reference)
+verify_reference_runtime(a.reference)
+print(f"reference {reference_sha} ({a.reference}) current {run(['git', 'rev-parse', 'HEAD'])} "
+      f"cc {a.cc}", flush=True)
+print("modes: sound, g3 cached/uncached/verify/profile, matrix_diff, dl_dependencies, "
+      "capture, lit plans, GPU lighting, cull, pure state lists", flush=True)
 
 with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     tmp = Path(tmp)
@@ -56,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     # instead of a differential check (§17). tarfile reads git archive's bytes
     # directly, so this works on Windows as well as in the Linux CI container.
     before_runtime = tmp/'before_tree'/'src'/'runtime'
-    archive = subprocess.check_output(['git','archive',a.reference,'src/runtime'], cwd=root)
+    archive = subprocess.check_output(['git','archive',reference_sha,'src/runtime'], cwd=root)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(tmp/'before_tree')
     common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'src','-I',root/'src/runtime','-I',root/'src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'src/runtime/kj_g3_matrix.c',root/'src/runtime/kj_g3_arena.c']
@@ -84,14 +122,16 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
         common_before.append(dl_source)
     for name,path in [('sound','src/compat/nitro/src/port_sound_chip.c'),('g3','src/runtime/kj_g3.c')]:
         before=tmp/(name+'_before.c')
-        before.write_text(run(['git','show',f'{a.reference}:{path}'])+'\n')
+        before.write_text(run(['git','show',f'{reference_sha}:{path}'])+'\n')
         results=[]
         for variant,source in [('before',before),('after',root/path)]:
             exe=tmp/(name+'_'+variant+'.exe')
             flags = common_before if variant == 'before' and name == 'g3' else common
             run([*flags,'-DHGSS_PROFILE_OFF',f'-DSOURCE="{source.as_posix()}"',root/f'tests/native/{name}_diff.c','-o',exe])
             results.append(run([exe]))
-        assert results[0]==results[1], (name,results)
+        require_equal(name, results[0], results[1])
+        if a.expect_hash is not None and a.expect_hash[0] == name:
+            require_equal(f'{name} expected hash', a.expect_hash[1], results[1])
         print(f'PASS {name}: {results[0]}',flush=True)
     exe=tmp/'g3_verify.exe'
     source=root/'src/runtime/kj_g3.c'
