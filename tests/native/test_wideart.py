@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Compile and run the wide-art initialization regression test (cleanup task 4).
+"""Compile and run the wide-art parser regression test.
 
-Run from the repository root: python tests/native/test_wideart.py
-Set CC to a host C compiler if `gcc` is not on PATH.
-
-The real wideart.c is compiled as its own translation unit with -Dmalloc=test_malloc;
-the generated harness owns the blob and the fake citro3d/log functions. Each
-failure case must leave the module empty and reloadable.
+The real wideart.c is compiled as its own translation unit against stub
+headers. Tests call the private kj_wideart_load() with borrowed const blobs,
+so no mutable object is defined under an incompatible extern declaration.
+One case loads a blob produced by the real packer.
 """
 
+import binascii
 import os
 from pathlib import Path
+import struct
 import subprocess
+import sys
 import tempfile
-
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -56,12 +57,13 @@ TEST_C = r"""
 #include <string.h>
 
 #include "graphics/g2d/wideart.h"
+#include "graphics/g2d/wideart_internal.h"
 
-/* wideart.c declares these extern const. A separate translation unit keeps
- * the conflicting qualification out of the compiler's sight, so the harness
- * can rewrite the blob between cases. */
-unsigned char wideart_bin[256];
-unsigned int wideart_bin_size;
+#include "packer_blob.inc"
+
+/* Link-only definitions matching the production extern const declarations. */
+const unsigned char wideart_bin[] = { 0 };
+const unsigned int wideart_bin_size = 0;
 
 #define KEY1 0x5566778811223344ull
 #define KEY2 0x12345678aabbccddull
@@ -126,97 +128,235 @@ static void put32(unsigned char *p, unsigned off, uint32_t v) {
     }
 }
 
-/* A valid two-picture blob: 16-byte header, two 32-byte records, 8x4 rows. */
-static void valid_blob(void) {
-    memset(wideart_bin, 0, sizeof(wideart_bin));
-    memcpy(wideart_bin, "SJWA", 4);
-    put16(wideart_bin, 4, 1);  /* version */
-    put16(wideart_bin, 6, 2);  /* pictures */
-    put16(wideart_bin, 8, 8);  /* texture width */
-    put16(wideart_bin, 10, 8); /* texture height */
-    put16(wideart_bin, 12, 4); /* picture rows */
-    put32(wideart_bin, 16, 0x11223344u);
-    put32(wideart_bin, 20, 0x55667788u);
-    put32(wideart_bin, 48, 0xaabbccddu);
-    put32(wideart_bin, 52, 0x12345678u);
-    for (unsigned i = 16u + 2u * 32u; i < 16u + 2u * 32u + 8u * 4u * 2u; ++i) {
-        wideart_bin[i] = (unsigned char)(i * 7u);
-    }
-    wideart_bin_size = 16u + 2u * 32u + 8u * 4u * 2u;
+static void put64(unsigned char *p, unsigned off, uint64_t v) {
+    put32(p, off, (uint32_t)v);
+    put32(p, off + 4, (uint32_t)(v >> 32));
 }
 
-/* Search before checking the count: the old failure state had a positive
- * count with a NULL table, so this was a NULL dereference. */
-static void failed_state_is_empty(void) {
-    assert(!kj_wideart_init());
+/* A valid packer-shaped blob with count pictures and 32x192 bands. */
+static unsigned char *make_blob(unsigned count, unsigned tw, unsigned th, unsigned dh,
+                                size_t *size_out) {
+    const size_t pixels = (size_t)tw * dh * 2u;
+    const size_t total = 16u + (size_t)count * 32u + pixels;
+    unsigned char *b = calloc(1, total);
+    assert(b != NULL);
+    memcpy(b, "SJWA", 4);
+    put16(b, 4, 1);
+    put16(b, 6, count);
+    put16(b, 8, tw);
+    put16(b, 10, th);
+    put16(b, 12, dh);
+    const unsigned per_row = tw / 32u;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned char *r = b + 16u + i * 32u;
+        put64(r, 0, i == 0 ? KEY1 : i == 1 ? KEY2 : (uint64_t)(0x1000u + i));
+        put16(r, 8, 0);
+        put16(r, 10, 0);
+        put16(r, 14, (i * 2u % per_row) * 32u);
+        put16(r, 16, (i * 2u / per_row) * 192u);
+        put16(r, 18, ((i * 2u + 1u) % per_row) * 32u);
+        put16(r, 20, ((i * 2u + 1u) / per_row) * 192u);
+        put16(r, 22, 32);
+        put16(r, 24, 192);
+    }
+    for (size_t i = 16u + (size_t)count * 32u; i < total; ++i) {
+        b[i] = (unsigned char)(i * 7u);
+    }
+    *size_out = total;
+    return b;
+}
+
+static void expect_empty(unsigned char *b, size_t n) {
+    assert(!kj_wideart_load(b, n));
     assert(kj_wideart_find(KEY1) == NULL);
     assert(kj_wideart_find(KEY2) == NULL);
     assert(kj_wideart_count() == 0);
     assert(kj_wideart_texture() == NULL);
 }
 
-int main(void) {
-    unsigned deletes;
-    unsigned init_calls;
-
-    valid_blob();
-    assert(kj_wideart_init());
+static void expect_reload(void) {
+    size_t n;
+    unsigned char *b = make_blob(2, 64, 512, 384, &n);
+    assert(kj_wideart_load(b, n));
     assert(kj_wideart_count() == 2);
-    const kj_wideart_pic *pic = kj_wideart_find(KEY1);
-    assert(pic != NULL && pic->key == KEY1);
-    pic = kj_wideart_find(KEY2);
-    assert(pic != NULL && pic->key == KEY2);
+    assert(kj_wideart_find(KEY1) != NULL && kj_wideart_find(KEY2) != NULL);
     kj_wideart_exit();
+    free(b);
+}
 
-    valid_blob();
-    s_tex_init_fails = true;
-    deletes = s_delete_calls;
-    failed_state_is_empty();
-    assert(s_delete_calls == deletes);
-    s_tex_init_fails = false;
-    assert(kj_wideart_init()); /* reload after error */
+static void test_valid_and_upload(void) {
+    size_t n;
+    unsigned char *b = make_blob(2, 64, 512, 384, &n);
+    assert(kj_wideart_load(b, n));
+    assert(kj_wideart_count() == 2);
+    assert(kj_wideart_texture_width() == 64 && kj_wideart_texture_height() == 512);
+    const kj_wideart_pic *p = kj_wideart_find(KEY1);
+    assert(p != NULL && p->band_w == 32 && p->band_h == 192);
+    assert(p->left_x == 0 && p->left_y == 0 && p->right_x == 32 && p->right_y == 0);
+    C3D_Tex *tex = kj_wideart_texture();
+    assert(tex != NULL);
+    const unsigned char *pixels = b + 16u + 2u * 32u;
+    assert(memcmp(tex->data, pixels, 64u) == 0); /* Morton bytes uploaded unchanged */
     kj_wideart_exit();
+    free(b);
+    puts("PASS wide art: valid blob, geometry and verbatim pixel upload");
+}
 
-    valid_blob();
-    wideart_bin_size = 16u + 32u; /* shorter than the two-record table */
-    failed_state_is_empty();
-    valid_blob(); /* reload after error */
-    assert(kj_wideart_init());
-    kj_wideart_exit();
+static void test_header_failures(void) {
+    size_t n;
+    unsigned char *b;
 
-    valid_blob();
-    put16(wideart_bin, 8, 300); /* not a power of two */
-    failed_state_is_empty();
-    valid_blob(); /* reload after error */
-    assert(kj_wideart_init());
-    kj_wideart_exit();
+    expect_empty(NULL, 0);
+    expect_empty((unsigned char *)"", 15);
+    b = make_blob(2, 64, 512, 384, &n);
+    b[0] = 'X';
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 4, 2); /* version */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 6, 0); /* count */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 14, 1); /* reserved */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 8, 300); /* not a power of two */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 8, 32); /* too narrow for two bands */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 8, 2048); /* beyond the PICA texture limit */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 10, 0);
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 12, 0);
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 12, 512); /* data_h > tex_h */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 12, 383); /* not a whole number of band rows */
+    expect_empty(b, n);
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    expect_empty(b, 16); /* truncated table */
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    expect_empty(b, n - 1); /* one pixel byte short */
+    free(b);
+    b = make_blob(2, 64, 512, 384, &n);
+    put16(b, 6, 13); /* more pictures than band capacity */
+    expect_empty(b, n);
+    free(b);
+    expect_reload();
+    puts("PASS wide art: malformed headers and truncated blobs are rejected");
+}
 
-    valid_blob();
+static void test_record_failures(void) {
+    size_t n;
+    unsigned char *b;
+    const unsigned changes[][2] = {{0, 0}, {12, 4}, {14, 1}, {16, 1}, {18, 1}, {20, 1},
+                                   {22, 2}, {24, 2}, {26, 1}};
+    for (unsigned c = 0; c < sizeof(changes) / sizeof(changes[0]); ++c) {
+        b = make_blob(1, 64, 512, 384, &n);
+        unsigned char *r = b + 16u;
+        if (changes[c][0] == 0) {
+            memset(r, 0, 8); /* key == 0 */
+        } else if (changes[c][0] == 22) {
+            put16(r, 22, 33); /* wrong band width */
+        } else if (changes[c][0] == 24) {
+            put16(r, 24, 193); /* wrong band height */
+        } else if (changes[c][0] == 12) {
+            put16(r, 12, 8); /* undefined flag bits */
+        } else if (changes[c][0] == 26) {
+            r[26] = 1; /* nonzero padding */
+        } else {
+            const unsigned off = changes[c][0];
+            put16(r, off, (unsigned)(((off == 14 || off == 18) ? 64 : 384) + changes[c][1]));
+        }
+        expect_empty(b, n);
+        free(b);
+    }
+    expect_reload();
+    puts("PASS wide art: malformed picture records are rejected");
+}
+
+static void test_allocation_failures(void) {
+    size_t n;
+    unsigned char *b = make_blob(2, 64, 512, 384, &n);
+    const unsigned init_calls = s_tex_init_calls, deletes = s_delete_calls;
     s_fail_table_malloc = true;
-    deletes = s_delete_calls;
-    init_calls = s_tex_init_calls;
-    failed_state_is_empty();
-    /* The table is allocated before the texture, so this failure creates no
-     * texture and must not delete one. */
-    assert(s_tex_init_calls == init_calls);
-    assert(s_delete_calls == deletes);
+    expect_empty(b, n);
+    assert(s_tex_init_calls == init_calls && s_delete_calls == deletes);
     s_fail_table_malloc = false;
-    assert(kj_wideart_init());
-    kj_wideart_exit();
 
-    valid_blob();
-    assert(kj_wideart_init());
-    deletes = s_delete_calls;
-    kj_wideart_exit();
-    kj_wideart_exit();
-    assert(s_delete_calls == deletes + 1u);
-    assert(kj_wideart_count() == 0);
-    assert(kj_wideart_texture() == NULL);
+    s_tex_init_fails = true;
+    expect_empty(b, n);
+    assert(s_delete_calls == deletes); /* no texture was created */
+    s_tex_init_fails = false;
+    free(b);
+    expect_reload();
+    puts("PASS wide art: allocation failures leave no texture and reload works");
+}
 
-    puts("PASS wide art: a failed init leaves no pictures and reload works");
+static void test_packer_blob(void) {
+    assert(kj_wideart_load(s_packer_blob, s_packer_blob_size));
+    assert(kj_wideart_count() == 1);
+    const kj_wideart_pic *p = kj_wideart_find(1u);
+    assert(p != NULL && p->band_w == 32 && p->band_h == 192);
+    assert(kj_wideart_texture_width() == 512 && kj_wideart_texture_height() == 1024);
+    const unsigned char *pixels = s_packer_blob + 16u + 32u;
+    assert(memcmp(kj_wideart_texture()->data, pixels, 32u) == 0);
+    kj_wideart_exit();
+    puts("PASS wide art: the packer's blob loads through the production parser");
+}
+
+int main(void) {
+    test_valid_and_upload();
+    test_header_failures();
+    test_record_failures();
+    test_allocation_failures();
+    test_packer_blob();
+
+    const unsigned deletes = s_delete_calls;
+    kj_wideart_exit();
+    kj_wideart_exit();
+    assert(s_delete_calls == deletes);
+    assert(kj_wideart_count() == 0 && kj_wideart_texture() == NULL);
+    puts("PASS wide art: repeated exit is harmless");
     return 0;
 }
 """
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return (struct.pack(">I", len(data)) + kind + data +
+            struct.pack(">I", binascii.crc32(kind + data) & 0xFFFFFFFF))
+
+
+def make_png(width: int, height: int) -> bytes:
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        for x in range(width):
+            raw += bytes(((x * 3) & 0xFF, (y * 5) & 0xFF, ((x + y) * 7) & 0xFF, 255))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) +
+            png_chunk(b"IDAT", zlib.compress(bytes(raw))) + png_chunk(b"IEND", b""))
 
 
 def main():
@@ -226,12 +366,23 @@ def main():
         tmp = Path(tmp)
         (tmp / "3ds.h").write_text(THREE_DS_H)
         (tmp / "citro3d.h").write_text(CITRO3D_H)
+        source_dir = tmp / "pictures"
+        source_dir.mkdir()
+        (source_dir / "0000000000000001_0_0.png").write_bytes(make_png(320, 192))
+        blob = tmp / "wideart.bin"
+        subprocess.run([sys.executable, (ROOT / "tools/wideart/pack_wideart.py").as_posix(),
+                        "--source", source_dir.as_posix(), "--output", blob.as_posix()],
+                       cwd=ROOT, check=True)
+        packed = blob.read_bytes()
+        values = ",".join(str(b) for b in packed)
+        (tmp / "packer_blob.inc").write_text(
+            "static const unsigned char s_packer_blob[] = {" + values + "};\n"
+            "static const size_t s_packer_blob_size = sizeof(s_packer_blob);\n",
+            encoding="utf-8")
         harness = tmp / "wideart_test.c"
-        harness.write_text(TEST_C)
-        flags = [
-            cc, "-std=gnu11", "-O2", "-Wall", "-Wextra",
-            "-I", tmp.as_posix(), "-I", (ROOT / "src").as_posix(),
-        ]
+        harness.write_text(TEST_C, encoding="utf-8")
+        flags = [cc, "-std=gnu11", "-O2", "-Wall", "-Wextra",
+                 "-I", tmp.as_posix(), "-I", (ROOT / "src").as_posix()]
         module_obj = tmp / "wideart.o"
         subprocess.run([*flags, "-Dmalloc=test_malloc", "-c", source, "-o", module_obj.as_posix()],
                        cwd=ROOT, check=True)
