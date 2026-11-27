@@ -32,6 +32,7 @@ int main(void) {
     assert(kj_g3_arena_used() == KJ_TEST_ARENA_BYTES);
 
     kj_g3_arena_reset();
+    kj_g3_arena_reset(); /* repeated reset stays valid */
     assert(kj_g3_arena_used() == 0);
     assert(kj_g3_arena_alloc(4) != NULL);
     assert(kj_g3_arena_used() == 4);
@@ -41,6 +42,8 @@ int main(void) {
     assert(kj_g3_arena_alloc(4) != NULL); /* re-allocates lazily */
     assert(kj_g3_arena_used() == 4);
     kj_g3_arena_release();
+    kj_g3_arena_release(); /* repeated release stays valid */
+    assert(kj_g3_arena_used() == 0);
 
     puts("PASS kj_g3_arena: overflow-safe sizing");
     return 0;

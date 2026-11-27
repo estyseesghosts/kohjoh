@@ -2316,6 +2316,8 @@ static void dl_set_reads(dl_entry *e, const uint32_t *words, size_t count) {
  * so validation must not re-walk parameter counts; it compares only the
  * command words against the retained copy (issue #30). */
 static void dl_layout_plan(dl_entry *e, const uint32_t *words, size_t count) {
+    /* Called only with count <= 0xFFFFF from fifo_words_impl, so n, at and
+     * the word allocation size all narrow safely. */
     size_t i = 0, n = 0;
     while (i < count) {
         ++n;
@@ -2602,7 +2604,14 @@ static bool dl_reserve(void **ptr, uint32_t *cap, uint32_t need, uint32_t elem) 
     if (need <= *cap) {
         return true;
     }
-    void *p = dl_alloc(need * elem);
+    if (elem == 0u || need > UINT32_MAX / elem) {
+        return false;
+    }
+    const uint32_t bytes = need * elem;
+    if (bytes > UINT32_MAX - 3u) { /* the arena rounds the request up by 3 */
+        return false;
+    }
+    void *p = dl_alloc(bytes);
     if (p == NULL) {
         return false;
     }
@@ -3511,6 +3520,8 @@ static bool compile_vertex_plan(dl_entry *e) {
             if (params > e->count - off || op == 0x50) {
                 return false;
             }
+            /* e->count <= 0xFFFFF and at most four ops per word, so these
+             * accumulators cannot wrap. */
             events += op != 0;
             vertices += op >= 0x23 && op <= 0x28;
             off += params;
@@ -3650,6 +3661,8 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
         decode_words(words, count);
         return;
     }
+    /* count <= 0xFFFFF is established above, so the word-copy narrowing and
+     * multiplication below are already bounded. */
     dl_entry *e = dl_slot(words, (uint32_t)count);
     if (e == NULL) {
         decode_words(words, count);
@@ -3940,6 +3953,11 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
         return;
     }
     const uint32_t nv = fb->frame.vert_count - s_rec.v0, ni = fb->frame.index_count - s_rec.i0;
+    if (fb->frame.vert_count < s_rec.v0 || fb->frame.index_count < s_rec.i0 ||
+        nv > UINT32_MAX / (uint32_t)sizeof(kj_g3_vertex) || ni > UINT32_MAX / 2u) {
+        dl_flush_all();
+        return;
+    }
     if (!dl_reserve((void **)&e->events, &e->cap_events, s_rec.nevents + 1u, 4u) ||
         !dl_reserve((void **)&e->blocks, &e->cap_blocks, s_rec.nblocks + 1u,
                     (uint32_t)sizeof(dl_block)) ||

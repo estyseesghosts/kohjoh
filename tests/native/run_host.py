@@ -112,6 +112,11 @@ def main():
     build_and_run("kj_g3_arena_test",
                   ["tests/native/kj_g3_arena_test.c", "src/runtime/kj_g3_arena.c"],
                   ["src", "src/runtime"])
+    build_and_run("kj_g3_arena_fault_test",
+                  ["tests/native/kj_g3_arena_fault_test.c", "src/runtime/kj_g3_arena.c"],
+                  ["src", "src/runtime"],
+                  extra=["-DKJ_G3_ARENA_MALLOC=kj_g3_arena_test_malloc",
+                         "-DKJ_G3_ARENA_FREE=kj_g3_arena_test_free"])
     build_and_run("layout_test",
                   ["tests/native/layout_test.c", "src/graphics/layout/layout.c",
                    "src/runtime/kj_layouts.c"], ["src", "src/runtime"])
