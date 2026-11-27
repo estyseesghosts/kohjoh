@@ -107,6 +107,35 @@ bool kj_g2d_map_matches(const kj_g2d_layer_cache *lc, const uint8_t *vram, uint3
 void kj_g2d_map_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_size,
                      uint32_t offset, uint32_t length);
 
+/* Borrowed source state for one cache decision. The compositor fills this
+ * from the DS span; the retained module decides validity and owns the copies.
+ * All buffers are borrowed for the call only. */
+typedef struct kj_g2d_bg_cache_source {
+    const uint8_t *key;  /* 16 bytes */
+    const uint16_t *pal; /* 512 bytes */
+    const uint8_t *vram; /* BG VRAM, including the wrapped map address space */
+    uint32_t vram_size;
+    uint32_t map_off, map_len;
+    const uint8_t *ext; /* NULL or 0x2000 bytes of extended palette */
+} kj_g2d_bg_cache_source;
+
+typedef struct kj_g2d_obj_cache_source {
+    const uint8_t *key;    /* 16 bytes */
+    const uint8_t *oam;    /* 0x400 bytes */
+    const int8_t *wide_dx; /* NULL or 128 bytes at wide_dx_off */
+    uint32_t wide_dx_off;
+    const uint16_t *pal; /* 512 bytes */
+    const uint8_t *ext;  /* NULL or 0x2000 bytes */
+    const uint8_t *vram; /* OBJ character VRAM */
+} kj_g2d_obj_cache_source;
+
+bool kj_g2d_bg_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src);
+void kj_g2d_bg_cache_keep(kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src,
+                          uint32_t char_lo, uint32_t char_hi);
+bool kj_g2d_obj_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_obj_cache_source *src);
+void kj_g2d_obj_cache_keep(kj_g2d_layer_cache *lc, const kj_g2d_obj_cache_source *src,
+                           uint32_t char_lo, uint32_t char_hi);
+
 /* g2d_effects.c: DS window/blend/brightness state and passes. */
 typedef struct kj_g2d_fx {
     uint16_t bldcnt;

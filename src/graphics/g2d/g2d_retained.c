@@ -116,3 +116,59 @@ void kj_g2d_map_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_
     lc->map_off = offset;
     lc->map_len = length;
 }
+
+/* The compositor decides when to try retention. This module owns whether the
+ * saved bytes still prove the layer reusable, and publishes a snapshot only
+ * after every source has been copied successfully. */
+bool kj_g2d_bg_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src) {
+    return lc->valid && memcmp(lc->key, src->key, 16) == 0 && memcmp(lc->pal, src->pal, 512) == 0 &&
+           kj_g2d_map_matches(lc, src->vram, src->vram_size, src->map_off, src->map_len) &&
+           lc->ext_src == src->ext &&
+           (src->ext == NULL || memcmp(lc->ext, src->ext, 0x2000) == 0) &&
+           kj_g2d_chars_same(lc, src->vram);
+}
+
+void kj_g2d_bg_cache_keep(kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src,
+                          uint32_t char_lo, uint32_t char_hi) {
+    lc->valid = false;
+    memcpy(lc->key, src->key, 16);
+    memcpy(lc->pal, src->pal, 512);
+    kj_g2d_map_keep(lc, src->vram, src->vram_size, src->map_off, src->map_len);
+    lc->ext_src = src->ext;
+    if (src->ext != NULL) {
+        memcpy(lc->ext, src->ext, 0x2000);
+    }
+    kj_g2d_chars_keep(lc, src->vram, char_lo, char_hi);
+    const bool map_ok = lc->map_off == src->map_off && lc->map_len == src->map_len;
+    const uint32_t want = char_hi > char_lo ? char_hi - char_lo : 0u;
+    const bool chars_ok = lc->char_len == want && (want == 0u || lc->chars != NULL);
+    lc->valid = map_ok && chars_ok;
+}
+
+bool kj_g2d_obj_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_obj_cache_source *src) {
+    return lc->valid && memcmp(lc->key, src->key, 16) == 0 &&
+           memcmp(lc->oam, src->oam, 0x400) == 0 &&
+           (src->wide_dx == NULL ||
+            memcmp(lc->oam_wide_dx, src->wide_dx + src->wide_dx_off, 128) == 0) &&
+           memcmp(lc->pal, src->pal, 512) == 0 && lc->ext_src == src->ext &&
+           (src->ext == NULL || memcmp(lc->ext, src->ext, 0x2000) == 0) &&
+           kj_g2d_chars_same(lc, src->vram);
+}
+
+void kj_g2d_obj_cache_keep(kj_g2d_layer_cache *lc, const kj_g2d_obj_cache_source *src,
+                           uint32_t char_lo, uint32_t char_hi) {
+    lc->valid = false;
+    memcpy(lc->key, src->key, 16);
+    memcpy(lc->oam, src->oam, 0x400);
+    if (src->wide_dx != NULL) {
+        memcpy(lc->oam_wide_dx, src->wide_dx + src->wide_dx_off, 128);
+    }
+    memcpy(lc->pal, src->pal, 512);
+    lc->ext_src = src->ext;
+    if (src->ext != NULL) {
+        memcpy(lc->ext, src->ext, 0x2000);
+    }
+    kj_g2d_chars_keep(lc, src->vram, char_lo, char_hi);
+    const uint32_t want = char_hi > char_lo ? char_hi - char_lo : 0u;
+    lc->valid = lc->char_len == want && (want == 0u || lc->chars != NULL);
+}
