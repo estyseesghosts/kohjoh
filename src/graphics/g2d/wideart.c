@@ -14,6 +14,8 @@
 
 #include "graphics/g2d/wideart.h"
 
+#include "graphics/g2d/wideart_internal.h"
+
 #include "diagnostics/log.h"
 
 #include <3ds.h>
@@ -41,47 +43,106 @@ static uint32_t rd32(const unsigned char *p, unsigned off) {
            ((uint32_t)p[off + 3] << 24);
 }
 
-/* On failure the module is left exactly as after kj_wideart_exit(): no
- * pictures (count 0) and no texture. Wide art is optional, so failure is not
- * fatal to the caller, and calling init again with a valid blob is allowed. */
-bool kj_wideart_init(void) {
-    if (s_ready) {
-        return true;
-    }
-    if (wideart_bin_size < BLOB_HEADER || memcmp(wideart_bin, "SJWA", 4) != 0) {
+/* Package-time blob validation. Every length and offset is checked before
+ * arithmetic or a read; the packer's 32x192 bands and its power-of-two PICA
+ * texture are the contract. */
+#define BAND_W 32u
+#define BAND_H 192u
+#define TEX_MAX 1024u
+
+static bool valid_header(const uint8_t *blob, size_t size, uint16_t *count, uint16_t *tex_w,
+                         uint16_t *tex_h, uint16_t *data_h, size_t *table_off, size_t *pixels_off,
+                         size_t *pixels_bytes) {
+    if (blob == NULL || size < BLOB_HEADER || memcmp(blob, "SJWA", 4) != 0) {
         kj_log("[wide art] no pictures (the build made none)");
         return false;
     }
-    const uint16_t version = rd16(wideart_bin, 4);
+    const uint16_t version = rd16(blob, 4);
     if (version != 1) {
         kj_log("[wide art] blob version %u is not this build's", version);
         return false;
     }
-    const uint16_t count = rd16(wideart_bin, 6);
-    if (count == 0) {
+    const uint16_t n = rd16(blob, 6);
+    if (n == 0) {
         kj_log("[wide art] no pictures (wideart/ is empty): edge fills only");
         return false;
     }
-    const uint16_t tex_w = rd16(wideart_bin, 8);
-    const uint16_t tex_h = rd16(wideart_bin, 10);
-    const uint16_t data_h = rd16(wideart_bin, 12);
-    /* The PICA's texture size is a power of two in each direction
-     * (citro3d's checkTexSize), and the texture holds the bands: the rows
-     * the blob carries, the rest cleared. */
-    if (tex_w == 0 || tex_h == 0 || (tex_w & (tex_w - 1)) != 0 || (tex_h & (tex_h - 1)) != 0 ||
-        data_h == 0 || data_h > tex_h) {
-        kj_log("[wide art] bad texture size %lux%lu (%lu rows of pictures)", (unsigned long)tex_w,
-               (unsigned long)tex_h, (unsigned long)data_h);
+    const uint16_t w = rd16(blob, 8);
+    const uint16_t h = rd16(blob, 10);
+    const uint16_t rows = rd16(blob, 12);
+    /* The PICA texture is a power of two; bands are 32x192 tiles in it. */
+    if (w < BAND_W * 2u || w > TEX_MAX || h == 0 || h > TEX_MAX || (w & (w - 1u)) != 0 ||
+        (h & (h - 1u)) != 0 || (w % BAND_W) != 0 || rows == 0 || rows > h || (rows % BAND_H) != 0 ||
+        rd16(blob, 14) != 0) {
+        kj_log("[wide art] bad texture size %lux%lu (%lu rows of pictures)", (unsigned long)w,
+               (unsigned long)h, (unsigned long)rows);
         return false;
     }
-    const size_t need = BLOB_HEADER + (size_t)count * BLOB_RECORD + (size_t)tex_w * data_h * 2u;
-    if (need > wideart_bin_size) {
-        kj_log("[wide art] blob is short (%u bytes, needs %u)", wideart_bin_size, (unsigned)need);
+    /* count is uint16_t, so count * 32 + 16 cannot overflow even a 32-bit
+     * size_t; the pixel-length guard below handles the larger product. */
+    const size_t table = BLOB_HEADER + (size_t)n * BLOB_RECORD;
+    const size_t bytes = (size_t)w * rows * 2u;
+    if (bytes > SIZE_MAX - table || table + bytes > size) {
+        kj_log("[wide art] blob is short (%lu bytes)", (unsigned long)size);
+        return false;
+    }
+    const uint32_t bands = (w / BAND_W) * (rows / BAND_H);
+    if (bands / 2u < n) { /* two bands per picture */
+        return false;
+    }
+    *count = n;
+    *tex_w = w;
+    *tex_h = h;
+    *data_h = rows;
+    *table_off = BLOB_HEADER;
+    *pixels_off = table;
+    *pixels_bytes = bytes;
+    return true;
+}
+
+static bool valid_records(const uint8_t *blob, size_t table_off, uint16_t count, uint16_t tex_w,
+                          uint16_t data_h) {
+    for (uint16_t i = 0; i < count; ++i) {
+        const uint8_t *r = blob + table_off + (size_t)i * BLOB_RECORD;
+        const uint64_t key = (uint64_t)rd32(r, 0) | ((uint64_t)rd32(r, 4) << 32);
+        const uint16_t flags = rd16(r, 12);
+        const uint16_t lx = rd16(r, 14), ly = rd16(r, 16);
+        const uint16_t rx = rd16(r, 18), ry = rd16(r, 20);
+        if (key == 0 || (flags & ~(KJ_WIDE_ART_FULL | KJ_WIDE_ART_LOOP)) != 0 ||
+            rd16(r, 22) != BAND_W || rd16(r, 24) != BAND_H || (lx % BAND_W) != 0 ||
+            (rx % BAND_W) != 0 || (ly % BAND_H) != 0 || (ry % BAND_H) != 0 ||
+            (uint32_t)lx + BAND_W > tex_w || (uint32_t)rx + BAND_W > tex_w ||
+            (uint32_t)ly + BAND_H > data_h || (uint32_t)ry + BAND_H > data_h) {
+            kj_log("[wide art] bad picture record %u", (unsigned)i);
+            return false;
+        }
+        for (unsigned pad = 26u; pad < BLOB_RECORD; ++pad) {
+            if (r[pad] != 0) {
+                kj_log("[wide art] bad picture padding %u", (unsigned)i);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/* On failure the module is left exactly as after kj_wideart_exit(): no
+ * pictures (count 0) and no texture. Wide art is optional, so failure is not
+ * fatal to the caller, and loading again with a valid blob is allowed. */
+bool kj_wideart_load(const uint8_t *blob, size_t blob_size) {
+    if (s_ready) {
+        return true;
+    }
+    uint16_t count, tex_w, tex_h, data_h;
+    size_t table_off, pixels_off, pixels_bytes;
+    if (!valid_header(blob, blob_size, &count, &tex_w, &tex_h, &data_h, &table_off, &pixels_off,
+                      &pixels_bytes) ||
+        !valid_records(blob, table_off, count, tex_w, data_h)) {
         return false;
     }
 
     /* Allocate the table first: a texture failure then needs only free(). */
-    kj_wideart_pic *pics = malloc(sizeof(kj_wideart_pic) * count);
+    kj_wideart_pic *pics = malloc(sizeof(*pics) * count);
     if (pics == NULL) {
         kj_log("[wide art] out of memory for the picture table");
         return false;
@@ -97,12 +158,11 @@ bool kj_wideart_init(void) {
     C3D_TexSetWrap(&s_tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
     /* The blob's pixels are already in the PICA's tile order. */
     memset(s_tex.data, 0, (size_t)tex_w * tex_h * 2u);
-    memcpy(s_tex.data, wideart_bin + BLOB_HEADER + (size_t)count * BLOB_RECORD,
-           (size_t)tex_w * data_h * 2u);
+    memcpy(s_tex.data, blob + pixels_off, pixels_bytes);
     C3D_TexFlush(&s_tex);
 
-    for (uint32_t i = 0; i < count; ++i) {
-        const unsigned char *r = wideart_bin + BLOB_HEADER + (size_t)i * BLOB_RECORD;
+    for (uint16_t i = 0; i < count; ++i) {
+        const uint8_t *r = blob + table_off + (size_t)i * BLOB_RECORD;
         kj_wideart_pic *p = &pics[i];
         p->key = (uint64_t)rd32(r, 0) | ((uint64_t)rd32(r, 4) << 32);
         p->hofs = (int16_t)rd16(r, 8);
@@ -117,7 +177,7 @@ bool kj_wideart_init(void) {
     }
 
     /* Publish only after everything succeeded: no s_ variable is written on
-     * a failure path, so a failed init cannot be observed as a loaded blob. */
+     * a failure path, so a failed load cannot be observed as loaded. */
     s_pics = pics;
     s_count = count;
     s_tex_w = tex_w;
@@ -133,6 +193,10 @@ fail:
     }
     free(pics);
     return false;
+}
+
+bool kj_wideart_init(void) {
+    return kj_wideart_load(wideart_bin, wideart_bin_size);
 }
 
 void kj_wideart_exit(void) {
