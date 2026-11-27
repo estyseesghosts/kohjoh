@@ -3,6 +3,8 @@
 Run from the repository root: python tests/native/test_blend_order.py [--cc gcc]
 The model covers stencil region matching and bit-zero updates, blend selection,
 and colour writes; it does not emulate PICA precision or texture sampling.
+It extracts draw_layer() from g2d.c into a small stencil harness: it is not a
+complete PICA renderer test, and it cannot prove GPU state restoration.
 """
 
 import argparse
