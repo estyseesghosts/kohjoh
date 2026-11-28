@@ -22,6 +22,7 @@
 
 #include "kj_field_view.h"
 #include "kj_g3.h"
+#include "kj_g3_diag_internal.h"
 #include "kj_g3_dl_internal.h"
 #include "kj_g3_matrix.h"
 #include "kj_lighting.h"
@@ -46,6 +47,12 @@
 #endif
 
 extern unsigned char NitroPort_IoReg[];
+
+/* The differential fixture is compiled against both this source and the
+ * pre-split reference, where the sampled profile table had its own report
+ * helper. Here the table is cleared by the single diagnostics reset; the
+ * macro keeps that fixture source identical on both sides. */
+#define dl_profile_report() kj_g3_diag_reset()
 
 #ifndef HGSS_PROFILE_OFF
 static bool s_coarse_sample;
@@ -1994,21 +2001,8 @@ static uint32_t s_dl_hits, s_dl_misses, s_dl_uncacheable;
 #ifndef HGSS_PROFILE_OFF
 static uint32_t s_dl_plan_calls, s_dl_plan_words;
 #endif
-/* Word coverage of the cache: short lists, a new slot, changed contents,
- * proven uncacheable, replayed, recorded but missed on the entry key. */
-enum {
-    DLC_SHORT,
-    DLC_SMALL,
-    DLC_BEGIN,
-    DLC_BEGIN_FIRST,
-    DLC_SPLIT,
-    DLC_NEW,
-    DLC_CHANGED,
-    DLC_NEVER,
-    DLC_HIT,
-    DLC_KEY,
-    DLC_COUNT
-};
+/* Coverage index constants are shared with the diagnostics formatter through
+ * kj_g3_diag_internal.h; the counters themselves stay here. */
 static uint32_t s_dl_cov[DLC_COUNT];
 static uint32_t
     s_dl_why[6]; /* batch-in-block, shared-verts, straddle/drops, lit+matrix, swap, open-prim */
@@ -2515,15 +2509,9 @@ static uint32_t s_sample_reject, s_sample_rechecks;
 /* Bounded attribution of sampled calls, independent of the evicting DL cache.
  * Pointers identify a source allocation within this run, not a model asset ID.
  * No allocation, clock read or table lookup for unsampled calls. */
-#define DL_PROFILE_SLOTS 512u
-typedef struct dl_profile {
-    const uint32_t *source;
-    uintptr_t caller;
-    size_t words;
-    uint32_t samples, hits, rejects, rechecks, normals, shade_misses;
-    uint32_t first_swap, last_swap;
-    uint64_t total, decode, replay, copy, copy_bytes, max_ticks;
-} dl_profile;
+/* The profile entry type, slot count and output contract are shared with the
+ * diagnostics formatter through kj_g3_diag_internal.h. The table stays here
+ * because sampled FIFO calls append to it. */
 static dl_profile s_dl_profile[DL_PROFILE_SLOTS];
 static uint32_t s_dl_profile_overflow;
 static uint64_t s_dl_profile_omitted_ticks;
@@ -2568,40 +2556,29 @@ static void dl_profile_add(const uint32_t *words, size_t count, uintptr_t caller
     s_dl_profile_omitted_ticks += ticks;
 }
 
-static void dl_profile_report(void) {
-    NitroPort_Log(
-        "[dltop] top 20 by sampled total ticks; random 1/64; omitted samples %lu ticks %llu; "
-        "src NULL groups short calls; copy is inside replay; "
-        "reject bits: batch=1 shared=2 drops/split=4 "
-        "lit+matrix=8 swap=16 open-prim=32",
-        (unsigned long)s_dl_profile_overflow, (unsigned long long)s_dl_profile_omitted_ticks);
-    for (unsigned rank = 0; rank < 20; ++rank) {
+/* Copy the top sampled calls into the snapshot without changing the table.
+ * The engine resets the table separately, after every value has been copied.
+ * Ties keep the lowest table index, as in the original report. */
+static void dl_profile_top(dl_profile *out, uint32_t *count) {
+    bool taken[DL_PROFILE_SLOTS] = {false};
+    uint32_t n = 0;
+    for (uint32_t rank = 0; rank < KJ_G3_DIAG_TOP; ++rank) {
         dl_profile *best = NULL;
-        for (unsigned i = 0; i < DL_PROFILE_SLOTS; ++i) {
+        uint32_t best_i = 0;
+        for (uint32_t i = 0; i < DL_PROFILE_SLOTS; ++i) {
             dl_profile *p = &s_dl_profile[i];
-            if (p->samples != 0 && (best == NULL || p->total > best->total)) {
+            if (!taken[i] && p->samples != 0 && (best == NULL || p->total > best->total)) {
                 best = p;
+                best_i = i;
             }
         }
         if (best == NULL) {
             break;
         }
-        NitroPort_Log("[dltop] src %p caller %p words %lu n %lu hits %lu swaps %lu-%lu "
-                      "ticks total/decode/replay/copy/max %llu/%llu/%llu/%llu/%llu "
-                      "copy_bytes %llu normals/misses %lu/%lu reject %lx rechecks %lu",
-                      (const void *)best->source, (void *)best->caller, (unsigned long)best->words,
-                      (unsigned long)best->samples, (unsigned long)best->hits,
-                      (unsigned long)best->first_swap, (unsigned long)best->last_swap,
-                      (unsigned long long)best->total, (unsigned long long)best->decode,
-                      (unsigned long long)best->replay, (unsigned long long)best->copy,
-                      (unsigned long long)best->max_ticks, (unsigned long long)best->copy_bytes,
-                      (unsigned long)best->normals, (unsigned long)best->shade_misses,
-                      (unsigned long)best->rejects, (unsigned long)best->rechecks);
-        best->samples = 0;
+        out[n++] = *best;
+        taken[best_i] = true;
     }
-    memset(s_dl_profile, 0, sizeof(s_dl_profile));
-    s_dl_profile_overflow = 0;
-    s_dl_profile_omitted_ticks = 0;
+    *count = n;
 }
 #endif
 
@@ -3922,73 +3899,74 @@ void NitroPort_GxFifoWords(const uint32_t *words, size_t count) {
 #endif
 }
 
-/* Reports the display-list hit/miss/uncacheable counts and the arena's used
- * bytes. Despite reading like a getter, it logs the profile report and resets
- * every counter it reports. */
-void kj_g3_dl_take_stats_and_log(uint32_t *hits, uint32_t *misses, uint32_t *uncacheable,
-                                 uint32_t *bytes) {
+/* Collect and reset are separate operations so the reporting boundary can
+ * capture the whole window first, zero it exactly once, and only then format
+ * the immutable snapshot. Neither function logs. */
+void kj_g3_diag_capture(kj_g3_diag *out) {
+    memset(out, 0, sizeof(*out));
+    out->dl_hits = s_dl_hits;
+    out->dl_misses = s_dl_misses;
+    out->dl_uncacheable = s_dl_uncacheable;
+    out->dl_bytes = kj_g3_dl_store_used(); /* occupancy, not cumulative */
+    out->flushes = kj_g3_dl_store_flushes();
 #ifndef HGSS_PROFILE_OFF
-    NitroPort_Log("[g3sample] random 1/64 FIFO calls: samples %lu total_ticks %llu decode_ticks "
-                  "%llu replay_ticks %llu (block_copy_ticks %llu nested, layout_ticks %llu "
-                  "nested); remainder includes lookup/recording and probe overhead",
-                  (unsigned long)s_coarse_n, (unsigned long long)s_coarse_total,
-                  (unsigned long long)s_coarse_decode, (unsigned long long)s_coarse_replay,
-                  (unsigned long long)s_coarse_copy, (unsigned long long)s_coarse_layout);
+    out->sample_n = s_coarse_n;
+    out->sample_total = s_coarse_total;
+    out->sample_decode = s_coarse_decode;
+    out->sample_replay = s_coarse_replay;
+    out->sample_copy = s_coarse_copy;
+    out->sample_layout = s_coarse_layout;
+    dl_profile_top(out->profile_top, &out->profile_top_count);
+    out->profile_overflow = s_dl_profile_overflow;
+    out->profile_omitted_ticks = s_dl_profile_omitted_ticks;
+    out->layout_checks = s_dl_layout_checks;
+    out->layout_steps = s_dl_layout_steps;
+    out->layout_generic = s_dl_layout_generic;
+    out->layout_rebuilds = s_dl_layout_rebuilds;
+    out->key_logs = s_dl_key_logs;
+    out->plan_calls = s_dl_plan_calls;
+    out->plan_words = s_dl_plan_words;
+#ifdef KJ_G3_CULL
+    out->cull_tests = s_cull_tests;
+    out->cull_blocks = s_cull_blocks;
+    out->cull_verts = s_cull_verts;
+    out->cull_tris = s_cull_tris;
+#endif
+    out->skipped_producers = s_skipped_producers;
+    out->skipped_producer_fifo = s_skipped_producer_fifo;
+    out->captured_scenes = s_captured_scenes;
+    out->discarded_scenes = s_discarded_scenes;
+    out->discarded_vertices = s_discarded_vertices;
+    out->discarded_indices = s_discarded_indices;
+#endif
+    memcpy(out->why, s_dl_why, sizeof(out->why));
+    memcpy(out->cov, s_dl_cov, sizeof(out->cov));
+}
+
+void kj_g3_diag_reset(void) {
+#ifndef HGSS_PROFILE_OFF
     s_coarse_n = 0;
     s_coarse_total = s_coarse_decode = s_coarse_replay = s_coarse_copy = s_coarse_layout = 0;
-    dl_profile_report();
-    NitroPort_Log(
-        "[dllayout] compiled plans checks %lu steps %lu generic %lu rebuilds %lu keylogs %lu",
-        (unsigned long)s_dl_layout_checks, (unsigned long)s_dl_layout_steps,
-        (unsigned long)s_dl_layout_generic, (unsigned long)s_dl_layout_rebuilds,
-        (unsigned long)s_dl_key_logs);
+    memset(s_dl_profile, 0, sizeof(s_dl_profile));
+    s_dl_profile_overflow = 0;
+    s_dl_profile_omitted_ticks = 0;
     s_dl_layout_checks = s_dl_layout_steps = 0;
     s_dl_layout_generic = s_dl_layout_rebuilds = 0;
     s_dl_key_logs = 0;
-    NitroPort_Log("[dlplan] live command plans calls %lu words %lu "
-                  "(decode work, not retained vertex hits)",
-                  (unsigned long)s_dl_plan_calls, (unsigned long)s_dl_plan_words);
     s_dl_plan_calls = s_dl_plan_words = 0;
 #ifdef KJ_G3_CULL
-    NitroPort_Log("[g3cull] retained blocks tested %lu culled %lu (vertices %lu triangles %lu not "
-                  "copied or drawn)",
-                  (unsigned long)s_cull_tests, (unsigned long)s_cull_blocks,
-                  (unsigned long)s_cull_verts, (unsigned long)s_cull_tris);
     s_cull_tests = s_cull_blocks = s_cull_verts = s_cull_tris = 0;
 #endif
-    NitroPort_Log("[g3capture] producer skips %lu (FIFO words %llu); swapped scenes captured %lu "
-                  "discarded %lu; "
-                  "discarded vertices %llu indices %llu (DS state/tests/counts still executed)",
-                  (unsigned long)s_skipped_producers, (unsigned long long)s_skipped_producer_fifo,
-                  (unsigned long)s_captured_scenes, (unsigned long)s_discarded_scenes,
-                  (unsigned long long)s_discarded_vertices,
-                  (unsigned long long)s_discarded_indices);
     s_captured_scenes = s_discarded_scenes = 0;
     s_skipped_producers = 0;
     s_skipped_producer_fifo = 0;
     s_discarded_vertices = s_discarded_indices = 0;
 #endif
-    *hits = s_dl_hits;
-    *misses = s_dl_misses;
-    *uncacheable = s_dl_uncacheable;
-    *bytes = kj_g3_dl_store_used();
-    const uint32_t flushes = kj_g3_dl_store_take_flushes();
-    NitroPort_Log("[dlwhy] batch-in-block %lu shared-verts %lu straddle/drops %lu lit+matrix %lu "
-                  "swap %lu open-prim %lu flushes %lu",
-                  (unsigned long)s_dl_why[0], (unsigned long)s_dl_why[1],
-                  (unsigned long)s_dl_why[2], (unsigned long)s_dl_why[3],
-                  (unsigned long)s_dl_why[4], (unsigned long)s_dl_why[5], (unsigned long)flushes);
-    NitroPort_Log("[dlcov] bypass: small %lu split %lu open-begin %lu (begin first %lu)",
-                  (unsigned long)s_dl_cov[DLC_SMALL], (unsigned long)s_dl_cov[DLC_SPLIT],
-                  (unsigned long)s_dl_cov[DLC_BEGIN], (unsigned long)s_dl_cov[DLC_BEGIN_FIRST]);
-    NitroPort_Log("[dlcov] words: short %lu new %lu changed %lu never %lu hit %lu keymiss %lu",
-                  (unsigned long)s_dl_cov[DLC_SHORT], (unsigned long)s_dl_cov[DLC_NEW],
-                  (unsigned long)s_dl_cov[DLC_CHANGED], (unsigned long)s_dl_cov[DLC_NEVER],
-                  (unsigned long)s_dl_cov[DLC_HIT], (unsigned long)s_dl_cov[DLC_KEY]);
     memset(s_dl_cov, 0, sizeof(s_dl_cov));
     memset(s_dl_why, 0, sizeof(s_dl_why));
     (void)s_dl_bytes;
     s_dl_hits = s_dl_misses = s_dl_uncacheable = 0;
+    kj_g3_dl_store_reset_flushes();
 }
 
 void kj_g3_take_profile(uint32_t *fifo_calls, uint32_t *fifo_words, uint32_t *direct_words,

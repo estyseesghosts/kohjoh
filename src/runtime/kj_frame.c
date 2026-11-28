@@ -19,6 +19,7 @@
 #include "kj_bridge.h"
 #include "kj_field_view.h"
 #include "kj_g3.h"
+#include "kj_g3_diag_internal.h"
 #include "kj_screen.h"
 #include "kj_text.h"
 
@@ -223,8 +224,16 @@ void kj_ds_take_profile(kj_ds_profile *out) {
     out->sound_pump_calls = s_pump_calls;
     out->hblank_ticks = s_hblank_ticks;
     out->hblank_walks = s_hblank_walks;
-    kj_g3_dl_take_stats_and_log(&out->dl_hits, &out->dl_misses, &out->dl_uncacheable,
-                                &out->dl_bytes);
+    /* One 600-frame report: capture every counter, reset exactly once, then
+     * format the immutable snapshot. */
+    kj_g3_diag diag;
+    kj_g3_diag_capture(&diag);
+    kj_g3_diag_reset();
+    kj_g3_diag_log(&diag);
+    out->dl_hits = diag.dl_hits;
+    out->dl_misses = diag.dl_misses;
+    out->dl_uncacheable = diag.dl_uncacheable;
+    out->dl_bytes = diag.dl_bytes;
     s_pump_ticks = s_hblank_ticks = 0;
     s_pump_calls = s_hblank_walks = 0;
 #ifndef HGSS_PROFILE_OFF
