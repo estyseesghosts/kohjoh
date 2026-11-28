@@ -1,0 +1,607 @@
+# **Kohjoh&#x20;**`cleanup-2`**&#x20;— bounded code-quality and decomposition plan**
+
+**Target:** `estyseesghosts/kohjoh`, branch `cleanup-2`, commit `f1b37083d0b67c02389ae8942ab3ab555488233d`.
+
+**Standard:** [Coffeepot C Style Guide](https://github.com/estyseesghosts/coffeepot/blob/209c8ed42406453f8cff8c7f2df86c2723bc759d/c-style-guide.md?utm_source=chatgpt.com), commit `209c8ed42406453f8cff8c7f2df86c2723bc759d`.
+
+This is a continuation of the existing cleanup, not another wholesale refactor. The objective is to finish repairing correctness and test coverage, give remaining subsystems defensible ownership boundaries, and reduce unnecessary coupling without damaging Old 3DS performance.
+
+I rechecked both source revisions and the current cleanup branch. The prior audit's texture-statistics, test-isolation and arena findings remain valid. I also found an additional, potentially more consequential correctness problem that the previous audit missed.
+
+## **Important additional finding: retained BG maps can miss VRAM changes**
+
+In [g2d.c:263–275](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L263-L275), `text_map_range()` truncates the tracked map length when it reaches the end of background VRAM.
+
+However, [g2d_layers.c:213–233](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_layers.c?utm_source=chatgpt.com#L213-L233) decodes tile-map addresses using a VRAM-size mask, deliberately wrapping those addresses.
+
+This creates a mismatch: the decoder can consume map bytes at the beginning of VRAM that the retained-layer validity check never examines.
+
+For example, a map starting at `0x7F800` with a logical size of `0x2000` spans the end of the main engine's `0x80000`-byte BG VRAM. The current retained snapshot compares only the first `0x800` bytes, potentially missing changes in the wrapped portion.
+
+**This is a source-confirmed invalidation defect, although a visible gameplay failure has not been reproduced.** It predates `cleanup-2`. It belongs in the corrective work before further G2D decomposition.
+
+The plan below accounts for this distinction: confirmed defects, potential defects needing targeted tests, and structural improvements are not interchangeable.
+
+## **Non-negotiable implementation rules**
+
+1. **Work from&#x20;**`cleanup-2`**, not&#x20;**`main`**.** Create a separate cleanup worktree or continuation branch. Do not touch uncommitted work in another checkout.
+2. **Do not change gameplay features.** No new widescreen behaviour, font work, audio optimizations, SaveStore migration, CIA integration or renderer feature implementation.
+3. **Keep HeartGold and SoulSilver working.** Both must build after every meaningful structural change.
+4. **Preserve the existing renderer algorithms.** The G3 cache, producer skipping, lighting, culling, G2D priority order, exact retained-layer comparisons and frame pacing are not being redesigned.
+5. **Separate responsibilities, not just filenames.** Each new module needs a real reason to exist, well-defined state ownership and a narrow interface.
+6. **Do not replace direct, measured hot-path operations with unnecessary cross-module calls, callbacks, heap objects or generic abstraction layers.**
+7. **Write tests for every correctness repair.** Where practical, demonstrate failure before the fix and success afterward.
+8. **Keep documentation and evidence honest.** Passing host tests or an emulator run does not certify Old 3DS performance.
+
+Coffeepot's controlling rules are [§1, correctness and contracts](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L16-L26), [§4, module responsibilities](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L130-L168), [§6–8, ownership and bounds](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L251-L413), and [§15–17, measurement and verification](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L664).
+
+Do the tasks in order. Each has a defined scope and acceptance condition. A task is not complete merely because it compiles or because a newly extracted source file is shorter.
+
+## **Phase A — Establish reliable gates and repair correctness**
+
+Complete Tasks 1–7 before attempting further structural decomposition. These tasks are primarily correctness and infrastructure work. Keep each independently reviewable and commit it separately.
+
+### **Task 01 — Freeze the complete cleanup baseline**
+
+**Priority:** Critical · **Scope:** Tests, build evidence and documentation.
+
+**Source references:** [Kohjoh baseline](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/code-cleanup-baseline.md?utm_source=chatgpt.com), [cleanup acceptance](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/code-cleanup-acceptance.md?utm_source=chatgpt.com#L64-L77), [check_hotpaths.py](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/check_hotpaths.py?utm_source=chatgpt.com#L19-L43).
+
+**Coffeepot:** [§15, reproducible performance measurements](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L602), [§17, tests and tooling](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L631-L664).
+
+**Deliverables**
+
+1. Verify that `cleanup-2` still points to `f1b3708`. If the branch has advanced, record the new HEAD and compare it with this plan before proceeding.
+2. Create a fresh continuation worktree. Record `git status`, branch name, HEAD, and `git merge-base main HEAD`. The currently verified merge base is `de26b3c`.
+3. Preserve two distinct comparisons:
+   - `main` → original `cleanup-2`: the complete cleanup already performed.
+   - Original `cleanup-2` → continuation: the corrective work specified here.
+4. Run and save the results of `python tools/check_format.py`, `python tests/native/run_host.py`, and `python tests/native/check_hotpaths.py --reference de26b3c`.
+5. Clean-build HeartGold and SoulSilver with normal settings and also build the profile configuration. Record compiler version, flags, warning counts, binary sizes and SHA-256 hashes.
+6. Record normal-build symbol sizes using `arm-none-eabi-nm -S --size-sort`, particularly `fifo_words_impl`, `fast_vertex`, `kj_screen_draw`, `kj_tex_begin_frame`, `kj_ctr_publish_frame`, and matrix helpers.
+7. Retain the existing scripted intro and Goldenrod capture results as the visual reference.
+
+The current GitHub Actions run, [46047360923](https://github.com/estyseesghosts/kohjoh/actions/runs/46047360923?utm_source=chatgpt.com), passed format, native tests and both-edition builds. Preserve that run as evidence, but do not mistake it for full-branch differential or hardware testing.
+
+**Avoidables:** Do not substitute historical O3DS numbers for measurements of this exact artifact. Do not reconfigure the toolchain, update upstream decomp sources, or alter rendering options while collecting the reference.
+
+**Regression traps:** A differential test comparing the tree against itself proves nothing. A comparison against `HEAD^` on a documentation-only commit also fails to prove the full cleanup. Baseline configurations must be identical.
+
+**Acceptance:** A reproducible baseline exists, with exact commits, commands, build settings and results. Future tasks have a meaningful reference.
+
+### **Task 02 — Make full-branch differential testing an enforced CI gate**
+
+**Priority:** High · **Scope:** `tests/native/check_hotpaths.py`, `tests/native/run_host.py`, `.github/workflows/build.yml`.
+
+**Source references:** [check_hotpaths.py:22–95](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/check_hotpaths.py?utm_source=chatgpt.com#L22-L95), [workflow:18–38](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/.github/workflows/build.yml?utm_source=chatgpt.com#L18-L38), [existing test runner](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/run_host.py?utm_source=chatgpt.com#L88-L94).
+
+**Coffeepot:** [§17, test quality](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L631-L664), [§13, preserving a reference implementation](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L530-L532).
+
+**Deliverables**
+
+1. Preserve the existing adjacent-commit comparison. It remains useful for detecting regressions from individual commits.
+2. Add a separate full-branch reference comparison. In this cleanup, its reference must be the actual merge base with `main`, not an arbitrary previous commit.
+3. Ensure the CI workflow fetches the history needed to resolve that reference. If the reference is missing, fail explicitly; never fall back to comparing the tree with itself.
+4. Keep the pass-2 repair that extracts the reference revision's own `src/runtime` using `git archive`. The before and after builds must each compile against their own matching private headers and matrix/arena implementation.
+5. Retain all current differential modes: live versus cached G3 decoding, `KJ_DL_VERIFY`, `KJ_DL_NO_CACHE`, CPU/GPU lighting, culling, producer capture and pure-state-list replay.
+6. Add explicit CI failure tests: nonexistent reference, intentionally changed output hash, missing reference source, and a controlled source mutation that should be rejected.
+7. Print the resolved reference SHA, current SHA, compiler, test modes and comparison results in the CI log.
+
+**Avoidables:** Do not hardcode `de26b3c` permanently into generic CI infrastructure; it is this cleanup's baseline, not the repository's eternal baseline. Do not make the test silently pass after an exception, skip a failed fixture, or remove a difficult comparison.
+
+**Regression traps:** A source split can change private headers without changing semantics. The earlier broken harness compiled historical source against current headers, giving false failures. Do not reintroduce that mistake. Equally, do not reuse current source on both sides and create false passes.
+
+**Acceptance:** CI independently verifies both the latest change and the entire cleanup against its original base. A deliberate semantic mutation is rejected.
+
+### **Task 03 — Repair wrapped BG map invalidation**
+
+**Priority:** Critical · **Scope:** G2D retained-layer map snapshots only.
+
+**Source references:** [g2d.c:251–275](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L251-L275), [g2d.c:444–503](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L444-L503), [g2d_layers.c:184–258](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_layers.c?utm_source=chatgpt.com#L184-L258), [g2d_internal.h:59–82](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_internal.h?utm_source=chatgpt.com#L59-L82).
+
+**Coffeepot:** [§7, invariants](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L326-L354), [§8, integer bounds](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L356-L413), [§13, capacity and storage policy](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L510-L532).
+
+**Deliverables**
+
+1. Write a host regression that constructs the current problematic state: main-engine BG VRAM size `0x80000`, map offset `0x7F800`, logical map length `0x2000`. The test must modify an entry in the portion wrapping to the beginning of VRAM and show that the old retained comparison wrongly accepts the cache.
+2. Separate the map's **logical length** from the number of bytes remaining before the VRAM boundary. Do not truncate the logical length in `text_map_range()`.
+3. Implement a bounded two-segment snapshot. First compare or copy the bytes from the starting offset to the end of VRAM; then compare or copy the remaining bytes from offset zero.
+4. Use the existing `KJ_G2D_MAP_MAX` 8192-byte snapshot buffer. No new persistent allocation is required.
+5. Keep the helper responsible only for snapshot storage and comparison, preferably in `g2d_retained.c`. The G2D compositor remains responsible for deciding whether a particular BG is eligible for retention.
+6. Test non-wrapping maps of 2 KiB, 4 KiB and 8 KiB; wrapped 8 KiB maps; unchanged snapshots; modifications in each segment; and exact end-of-VRAM cases.
+7. Test that a changed wrapped map invalidates the cache once and that subsequent unchanged frames reuse the rebuilt result.
+
+A suitable internal contract is a function that receives the VRAM pointer, VRAM size, map offset, logical length and snapshot destination, with all lengths expressed in bytes. Keep it specific to BG map snapshots rather than creating a general memory-view framework.
+
+**Avoidables:** Do not change the decoder's addressing rules, texture atlas format, BG tile mapping, or H-blank span construction. Do not replace exact comparisons with hashing or a guessed dirty-generation system. Do not allocate or copy the whole VRAM region.
+
+**Regression traps:** The decoder's `& mask` addressing must remain authoritative. Fixing only the copied snapshot without fixing the comparison still permits stale reuse. Reading `vram + offset` for the full logical length would cross the allocation boundary. The two-segment calculation must guard its lengths before subtraction or pointer arithmetic.
+
+**Acceptance:** The original wrapped-map regression fails against the old implementation and passes with the repair. Normal retained-layer behaviour and rendering remain unchanged outside the corrected invalidation case.
+
+### **Task 04 — Correct palette-comparison accounting without changing texture validation**
+
+**Priority:** High · **Scope:** Texture diagnostics and host tests.
+
+**Source references:** [textures.c:51–66](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g3d/textures.c?utm_source=chatgpt.com#L51-L66), [textures.c:113–155](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g3d/textures.c?utm_source=chatgpt.com#L113-L155), [texture tests](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/texture_cache_test.c?utm_source=chatgpt.com).
+
+**Coffeepot:** [§15, measuring the actual work](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L602), [§7, truthful errors and state](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L326-L354).
+
+**Deliverables**
+
+1. Define precisely what `palette_bytes_compared` measures: logical bytes submitted for content comparison, not bytes copied and not an estimate of `memcmp`'s implementation-dependent early-exit work.
+2. Increment that counter for every valid previously initialized palette slot whose contents are compared, whether or not they differ.
+3. Do not count the initial snapshot `memcpy` as a comparison. If measuring snapshot-copy traffic is useful, give it a separately named counter.
+4. Preserve `palette_generation_bumps` as the number of actual generation advances caused by observed mapping/content changes.
+5. Compile the diagnostics under the existing profile configuration, keeping diagnostic overhead out of the normal build.
+6. Extend `test_textures.py` so it compiles and executes both a normal configuration and a profiling-enabled fixture. The current test uses `-DHGSS_PROFILE_OFF` and cannot verify the new counters.
+7. Add deterministic cases for six mapped unchanged slots, one changed slot, initial population, slot unmapped/remapped, and repeated frames without changes.
+
+**Avoidables:** Do not alter `memcmp` itself, the generation algorithm, palette mapping, cache-key construction, or texture upload policy. This is an accounting repair, not a texture optimization.
+
+**Regression traps:** A comparison must count even when its result is equality. A copy after detecting a change is not a second comparison. Tests must reset counters between fixtures without resetting texture state accidentally.
+
+**Acceptance:** The counters agree with a known synthetic workload and can be trusted during later O3DS profiling.
+
+### **Task 05 — Repair format-5 occupancy reporting and consolidate texture statistics**
+
+**Priority:** High · **Scope:** Statistics API and 600-frame reporting.
+
+**Source references:** [textures.h:19–25](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g3d/textures.h?utm_source=chatgpt.com#L19-L25), [textures.c:720–737](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g3d/textures.c?utm_source=chatgpt.com#L720-L737), [g3d.c:102–110](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g3d/g3d.c?utm_source=chatgpt.com#L102-L110), [renderer.c:299–369](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L299-L369).
+
+**Coffeepot:** [§4, interface ownership](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L130-L193), [§5, one clear operation per function](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L195-L249).
+
+**Deliverables**
+
+1. Distinguish cumulative window counters from instantaneous cache occupancy. Upload counts and bytes compared accumulate during a window; format-5 occupancy is a snapshot at the reporting boundary.
+2. Make occupancy calculation authoritative inside the texture-cache module. Count entries where `used` is true and `fmt == 5`.
+3. Prefer one statistics collection path through `kj_g3d_take_stats()`, extending `kj_g3d_stats` as necessary, instead of allowing the renderer to call both peek and take interfaces with subtly different semantics.
+4. Ensure reporting happens in the correct order: collect the snapshot and window totals, then reset cumulative counters exactly once.
+5. Remove `kj_tex_peek_stats()` only after eliminating its consumers. Do not leave two overlapping APIs that can drift apart again.
+6. Test zero compressed entries, several compressed entries, cache eviction, cache replacement, and statistics collection twice without an intervening frame.
+
+**Avoidables:** Do not scan the 384-entry cache on every draw or every texture lookup. The existing once-per-report scan is appropriate. Do not change texture-cache capacity or eviction policy.
+
+**Regression traps:** Taking and clearing counters twice loses data. An occupancy value must not be reset to zero merely because a cumulative counter window ended. Changing how texture statistics are gathered must not move GPU queue timing to the wrong frame.
+
+**Acceptance:** Reported format-5 occupancy matches the actual cache, with no double-reset and no new per-frame cache scan.
+
+### **Task 06 — Finish the G3 arena's allocation contracts**
+
+**Priority:** High · **Scope:** Arena and its callers.
+
+**Source references:** [kj_g3_arena.c:14–51](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3_arena.c?utm_source=chatgpt.com#L14-L51), [kj_g3.c:2600–2612](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L2600-L2612), [kj_g3.c:3942–3950](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L3942-L3950), [arena regression](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/kj_g3_arena_test.c?utm_source=chatgpt.com).
+
+**Coffeepot:** [§8, validate before arithmetic](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L370-L395), [§6, allocation ownership](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L251-L305).
+
+**Deliverables**
+
+1. Reject zero-sized and impossible requests before lazily allocating the 6 MiB backing arena.
+2. Retain the four-byte alignment rule, but check alignment arithmetic for overflow before rounding.
+3. In `dl_reserve()`, check both `elem != 0` and `need <= UINT32_MAX / elem` before multiplication. Also validate that the resulting request fits the arena's representable size.
+4. Preserve the old pointer and capacity when reserve fails. Publish the replacement only after allocation succeeds.
+5. Review other direct `dl_alloc()` callers, including display-list layout allocation, for unguarded narrowing or multiplication. Add explicit checks wherever the bounds are not established by preceding validation.
+6. Extend tests with a fake allocator to prove invalid requests do not allocate the backing arena. Cover zero, `UINT32_MAX`, rounding boundaries, exact capacity, capacity plus one, repeated reset and repeated release.
+7. Verify that an arena-full condition still follows the existing cache-flush/fallback path rather than corrupting state or terminating the game.
+
+**Avoidables:** Do not replace the bump arena with `malloc` per display list, introduce a generic allocator framework, or change its 6 MiB capacity in this task.
+
+**Regression traps:** `dl_reserve()` intentionally leaves old arena blocks allocated when an entry grows; the arena is reclaimed wholesale. Do not free those old blocks individually. A failed reserve must not publish a new capacity or leave an entry pointing outside storage. Avoid introducing additional allocations on cache hits.
+
+**Acceptance:** All allocation arithmetic is bounded, error paths preserve valid state, and the existing display-list differential tests remain unchanged.
+
+### **Task 07 — Give wide-art parsing a legitimate testable interface**
+
+**Priority:** High · **Scope:** `wideart.c`, a private parser interface, its tests and packed-blob validation.
+
+**Source references:** [wideart.c:23–150](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/wideart.c?utm_source=chatgpt.com#L23-L150), [wideart.h](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/wideart.h?utm_source=chatgpt.com), [test_wideart.py](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/test_wideart.py?utm_source=chatgpt.com), [pack_wideart.py:185–210](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tools/wideart/pack_wideart.py?utm_source=chatgpt.com#L185-L210).
+
+**Coffeepot:** [§4, small interfaces](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L160-L193), [§6, resource ownership](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L251-L324), [§17, failure-path tests](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L651-L664).
+
+**Deliverables**
+
+1. Preserve `kj_wideart_init()` as the production entry point.
+2. Extract the actual initialization work behind a private function accepting `const uint8_t *blob` and `size_t blob_size`. This function must be usable by host tests without changing the types of the embedded asset symbols.
+3. Keep `wideart_bin` and `wideart_bin_size` genuinely `const` in both production and tests. The existing test must stop defining mutable objects under incompatible external declarations.
+4. Validate header size, magic, version, record count, table length, texture dimensions, source pixel length and arithmetic overflow before allocating or reading beyond the blob.
+5. Validate record geometry against the documented packer format: band dimensions, coordinates and texture bounds. Check these once at initialization, not when drawing every band.
+6. Preserve transactional initialization: no picture table, texture dimensions or ready flag become visible until all work succeeds.
+7. Preserve the optional-wide-art fallback. Failure must leave the module empty and permit a later valid initialization.
+8. Test every allocation/failure point, truncated records, malformed dimensions, invalid record coordinates, empty blobs, reload after failure and repeated exit.
+9. Add a packer/runtime compatibility test using a small deterministic fixture generated by `pack_wideart.py`.
+
+**Avoidables:** Do not add a public dynamic asset-loading feature, runtime PNG decoding, new package formats, or per-frame validation. Do not move GPU ownership into the parser. Do not call `C3D_TexDelete()` on an uninitialized texture merely because a test stub tolerates it.
+
+**Regression traps:** The packer's Morton-ordered texture bytes must be uploaded unchanged. Keep `GPU_RGBA5551`, nearest filtering and the existing clamp semantics. Keep wide-art initialization optional, and ensure a failed load cannot leave a positive picture count with a null table.
+
+**Acceptance:** The test exercises the real production implementation through compatible C declarations, and every failure leaves a safely destroyable, reloadable empty state.
+
+## **Phase B — Finish G2D decomposition without changing draw behaviour**
+
+The earlier cleanup split G2D decoding and effects out of the compositor. Those boundaries are worth retaining. The remaining work is to tighten ownership of retained-cache state, improve correctness tests and measure the cost of wide-art invalidation.
+
+### **Task 08 — Move retained-cache validation and snapshot ownership into&#x20;**`g2d_retained.c`
+
+**Priority:** High · **Scope:** G2D internal modules.
+
+**Source references:** [g2d.c:444–579](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L444-L579), [g2d_retained.c:17–69](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_retained.c?utm_source=chatgpt.com#L17-L69), [g2d_internal.h:62–102](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_internal.h?utm_source=chatgpt.com#L62-L102), [g2d.c:581–594](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L581-L594).
+
+**Coffeepot:** [§4, different reasons to change](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L130-L168), [§12, narrow mutable state](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L489-L508), [§13, explicit storage policy](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L510-L532).
+
+**Deliverables**
+
+1. Establish that `g2d_retained.c` owns retained BG and OBJ storage, snapshot comparison, snapshot publication, allocation, reset and cache-validity state.
+2. Move the exact BG and OBJ cache-match logic out of `g2d.c`. Keep the compositor responsible for choosing whether to attempt reuse and for rebuilding when reuse fails.
+3. Move the corresponding snapshot-copy/update operations into the retained module. Those operations must publish `valid = true` only after all necessary snapshots succeed.
+4. Use small, specific private input descriptions for BG and OBJ source state rather than exposing dozens of unrelated scalar arguments. These descriptions should contain borrowed pointers, byte counts, engine identity and other source fields actually needed by cache validation.
+5. Keep the cache structs private to the G2D subsystem, within `g2d_internal.h` if both modules need their layouts.
+6. Make the retained module own the atlas-slot touch operation if that produces a cleaner interface, but preserve the timing: retained slots must be touched before frame allocations can evict them.
+7. Keep wide-art key calculation, band selection, priority order and draw decisions on the compositor side. Do not force the retained module to depend on scripting, screen composition or PICA draw state just to save lines.
+8. After extraction, remove obsolete extern globals and duplicate validity logic where the ownership has genuinely moved.
+
+**Avoidables:** Do not move `prepare_span()`, `draw_span()` and all rendering decisions into `g2d_retained.c`. That would simply create a second compositor. Do not turn retained state into heap-allocated objects merely to claim encapsulation. Do not add function-pointer callbacks for decoding or rebuilding.
+
+**Regression traps:** The exact validation inputs matter: BG registers, palette, wrapped map, character bytes, extended palettes, OBJ OAM, battle anchor offsets, screen/layout state and atlas slots. Omitting even one can create incorrect reuse. Snapshot allocation failure must invalidate the cache, not create a success-shaped empty result.
+
+**Acceptance:** The compositor decides *when* to retain; the retained module determines *whether the saved data is still valid* and owns its storage. No duplicated validity calculations remain.
+
+### **Task 09 — Strengthen G2D compositor correctness tests**
+
+**Priority:** High · **Scope:** Tests and only minimal testability changes to G2D.
+
+**Source references:** [g2d.c:79–141](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L79-L141), [g2d.c:608–703](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L608-L703), [g2d.c:825–939](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L825-L939), [test_blend_order.py](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/test_blend_order.py?utm_source=chatgpt.com).
+
+**Coffeepot:** [§17, test real invariants](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L651-L664), [§14, hardware-boundary correctness](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L534-L561).
+
+**Deliverables**
+
+1. Preserve the existing blend-order mutation test, including rejection of both naive pass-order variants.
+2. Document its limitation: it extracts `draw_layer()` and uses a small stencil model; it is not a complete PICA renderer test.
+3. Add focused host tests for retained-cache invalidation, including the wrapped-map repair, OBJ character changes, palette updates, OAM changes, extended palette changes and allocation failures.
+4. Add or retain deterministic rendering comparisons for BG/OBJ priority, semi-transparent OBJ, window regions, brightness, H-blank spans, native-text insertion and BG0 3D placement.
+5. Validate that each screen can be reused independently where appropriate, and that the screen-skip path never suppresses a required redraw.
+6. Test the atlas touch/reuse ordering: retained quads must not reference slots evicted earlier in the same frame.
+7. Run baseline-versus-new emulator captures for intro, Goldenrod, battle, menus and a representative transition.
+
+**Avoidables:** Do not write a new generalized DS GPU emulator inside the test suite. Prefer focused, deterministic checks and the existing capture infrastructure. Do not modify renderer algorithms to satisfy an inaccurate test oracle.
+
+**Regression traps:** A host stencil model may pass while GPU state restoration is broken. Verify that native text, wide-art bands and offscreen 2× composition restore the expected texture, shader, scissor, blend and stencil state before subsequent layers.
+
+**Acceptance:** The original G2D tests remain green, the new invalidation tests exercise real production logic, and visual comparisons reveal no unexplained differences.
+
+### **Task 10 — Measure wide-art key computation before attempting optimization**
+
+**Priority:** Medium · **Scope:** Measurement only.
+
+**Source references:** [g2d.c:310–373](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L310-L373), [g2d.c:411–440](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L411-L440), [g2d.c:444–503](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L444-L503).
+
+**Coffeepot:** [§15, measure first](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L602), [§13, preserve a clear reference](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L530-L532).
+
+**Deliverables**
+
+1. Count how often `text_art_key()` runs per reporting window, separated by BG and screen where useful.
+2. Record the logical amount of tile-map, character and palette input hashed.
+3. Measure the cost in a profile build, specifically during retained-layer rebuilds, frequent map changes, transitions and animations.
+4. Verify that ordinary retained hits continue to avoid recomputing the key.
+5. Report whether the cost is material relative to G2D frame time on O3DS. If no hardware run is available, record emulator/host evidence as preliminary only.
+6. Leave the algorithm unchanged unless a reproducible hardware result justifies a separate optimization task.
+
+**Avoidables:** Do not introduce hashing on every frame, cached hashes that can become stale, or new write-tracking logic. Do not collapse the exact BG retention comparison into the wide-art hash.
+
+**Regression traps:** Wide-art keys depend on displayed content, not merely scroll position. Any future optimization must preserve changes to map entries, referenced tiles, transparency and palette banks. Hashing fewer bytes without proving equivalence may select the wrong picture.
+
+**Acceptance:** The cost of wide-art key computation is quantified and its correctness contract is documented. Optimization remains out of scope unless measurements demonstrate a problem.
+
+## **Phase C — Decompose G3 conservatively**
+
+`kj_g3.c` is still the dominant maintenance risk, but it contains deliberately specialized hot paths. The goal here is **not** to force it below an arbitrary line count.
+
+The proper boundary is between the live DS geometry engine and the storage/diagnostic machinery surrounding it.
+
+### **Task 11 — Extract display-list cache storage and replacement policy**
+
+**Priority:** High · **Scope:** G3 display-list storage, not replay algorithms.
+
+**Source references:** [kj_g3.c:1932–2100](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L1932-L2100), [kj_g3.c:2570–2616](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L2570-L2616), [kj_g3.c:3613–3680](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L3613-L3680).
+
+**Coffeepot:** [§4, meaningful modules](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L130-L168), [§6, single-owner resources](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L251-L305), [§15, measured hot paths](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L591).
+
+**Deliverables**
+
+1. Create a concrete dependency inventory covering `s_dl`, `dl_slot()`, `dl_flush_all()`, `dl_reserve()`, `dl_drop_recording()`, and the existing arena functions.
+2. Introduce a subsystem-private `kj_g3_dl_internal.h` only for types and contracts genuinely shared between storage and live G3 processing. It may contain `dl_entry` and related retained-data structures, but must not expose the entire live geometry engine's mutable state.
+3. Create `kj_g3_dl_store.c` to own cache entries, slot selection, replacement policy and the relationship to the bump arena.
+4. Provide narrow operations for lookup, reserve, reset/flush and shutdown. Make entry eviction deterministic and preserve the existing eight-probe selection behaviour.
+5. Retain current capacity constants initially: `DL_SLOTS` 1024, `DL_MIN_WORDS` 16 and the existing arena size.
+6. Preserve storage reuse across re-recordings and wholesale arena flushing when exhausted.
+7. Do not move record/replay execution yet. `dl_replay()`, `dl_state_replay()`, `vertex_plan()` and the live FIFO decoder continue to access the DS state where it currently resides.
+8. Add tests for empty slots, collisions, replacement, same-pointer/different-count lookup, changed words, full arena, flush and subsequent re-recording.
+
+**Avoidables:** Do not create a generic cache framework or replace the entry array with a hash-table library. Do not move `s_pos`, `s_vec`, `s_proj`, lighting state, current batch pointers or FIFO state into the store module. Do not duplicate the cache-entry array between modules.
+
+**Regression traps:** The cache uses pointer identity plus word count for lookup, but still validates actual contents. A pointer can be reused for different contents. Eviction must never leave a live entry referring to reclaimed arena memory. New cross-translation-unit calls on list lookup may have measurable overhead; compare generated code and hardware timing.
+
+**Acceptance:** Storage and replacement policy have one owner. The geometry engine retains direct, coherent access to live state, and every cached/uncached comparison passes.
+
+### **Task 12 — Separate G3 statistics collection from logging and reset**
+
+**Priority:** High · **Scope:** G3 diagnostics and reporting interfaces.
+
+**Source references:** [kj_g3.c:2640–2741](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L2640-L2741), [kj_g3.c:4052–4131](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L4052-L4131), [kj_g3.h:38–53](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.h?utm_source=chatgpt.com#L38-L53), [kj_frame.c:210–237](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_frame.c?utm_source=chatgpt.com#L210-L237).
+
+**Coffeepot:** [§5, functions with one coherent action](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L195-L249), [§4, subsystem-private interfaces](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L160-L193).
+
+**Deliverables**
+
+1. Replace the combined responsibility represented by `kj_g3_dl_take_stats_and_log()` with distinct collection and reporting operations.
+2. Define a private G3 diagnostics snapshot containing the counters currently exported or logged, with their units and reset semantics documented.
+3. At the 600-frame boundary, capture the counters first, then reset the cumulative values exactly once, then format/log the captured snapshot.
+4. Keep the DS↔3DS bridge layout in `kj_bridge.h` stable. If a new internal snapshot needs additional fields, do not place it automatically into that shared ABI structure.
+5. Move substantial cold reporting/formatting code into a dedicated G3 diagnostics module if that creates a coherent responsibility boundary. Counters that are incremented inside hot loops may remain in `kj_g3.c` and be copied at the reporting boundary.
+6. Guard `[dlwhy]` and `[dlcov]` behind the intended profile configuration. They currently log even in normal builds, despite the associated diagnostic counters being conditionally compiled.
+7. Preserve existing meaningful reporting fields, sampled attribution, overflow counts and the 600-frame window definition.
+8. Add tests checking counter capture, reset, unchanged occupancy-style values, profile versus normal logging, and two consecutive reporting windows.
+
+**Avoidables:** Do not call a diagnostics-module function on every vertex, command or cache event merely to move counters out of the source file. Do not make every diagnostic field a global export. Do not remove useful profiling because its implementation is messy.
+
+**Regression traps:** Sampled timing has nested components; copying and resetting in the wrong order can make totals inconsistent. Keep `[dltop]` ordering and the distinction between decode, replay, nested copy and remainder. No diagnostic changes may alter DS geometry output.
+
+**Acceptance:** Collection, reset and formatting each have a clear contract. Normal builds avoid unnecessary diagnostic logging, and profile output remains correct.
+
+### **Task 13 — Audit G3 initialization, shutdown and repeatability**
+
+**Priority:** Medium–High · **Scope:** G3 lifecycle and resource contracts.
+
+**Source references:** [kj_g3.c:493–578](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L493-L578), [kj_g3.c:2094–2112](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L2094-L2112), [kj_g3.h:10–36](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.h?utm_source=chatgpt.com#L10-L36), [renderer.c:121–204](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L121-L204).
+
+**Coffeepot:** [§6, owned and borrowed lifetimes](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L251-L324), [§12, initialization and globals](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L489-L508).
+
+**Deliverables**
+
+1. Document the G3 lifecycle as actually supported: initialization before gameplay, frame operation, shutdown and whether a subsequent initialization is valid.
+2. Verify all mutable state initialized in `kj_g3_init()`, not merely matrices and borrowed storage pointers. Inspect build/display indexes, pending capture state, matrix-stack pointers, primitive state, cache state and diagnostic counters.
+3. Verify `kj_g3_shutdown()` clears or invalidates everything that cannot safely survive shutdown.
+4. If the application may legitimately initialize G3 again, implement a complete reset-to-valid-state path and test init → use → shutdown → init → use.
+5. If repeated initialization is explicitly unsupported, document that restriction and ensure callers cannot accidentally rely on stale state. Do not invent a restart feature.
+6. Validate that the renderer continues to own vertex/index buffers while G3 borrows them. The display-list arena remains G3-owned.
+7. Add host tests for initialization with valid borrowed buffers, failed dependent allocation, shutdown, and reuse where supported.
+
+**Avoidables:** Do not zero the entire geometry state mid-frame or during a soft reset without establishing the intended DS semantics. Do not move borrowed G3 buffers into ordinary heap memory. Do not weaken GPU completion ordering.
+
+**Regression traps:** Matrix stacks, the current primitive, cached lighting and pending capture state are live DS state, not disposable temporary data. Resetting them at the wrong boundary changes game-visible behaviour. `C3D_FrameBegin`/`FrameEnd` synchronization and renderer resource destruction order must remain intact.
+
+**Acceptance:** Every supported lifecycle transition has a documented, testable state. No stale cache entries or borrowed GPU pointers survive an invalid lifetime.
+
+### **Task 14 — Clean the remaining G3 core without breaking its hot-path locality**
+
+**Priority:** High · **Scope:** `kj_g3.c`, internal contracts and focused tests.
+
+**Source references:** [kj_g3.c:1300–1629](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L1300-L1629), [kj_g3.c:1700–1910](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L1700-L1910), [kj_g3.c:2314–2408](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L2314-L2408), [kj_g3.c:3613–4014](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L3613-L4014).
+
+**Coffeepot:** [§4, decomposition by responsibility](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L130-L168), [§13, preserve optimized algorithms](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L510-L532), [§15, optimization with evidence](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L602).
+
+**Deliverables**
+
+1. After Tasks 11–13, map the remaining major sections and the mutable state they consume. The map must distinguish matrix stacks, lighting, primitive assembly, frame storage, command dispatch, FIFO decoding, retained-list validation, recording, replay, culling and capture policy.
+2. Remove dead state and stale declarations left by previous extractions only after proving they have no callers or semantic role.
+3. Refactor cold validation and error-handling branches into small, clearly named internal helpers where doing so reduces complexity. Preserve their order and return contracts.
+4. Keep hot functions inside the same translation unit where they depend heavily on shared live state. In particular, do not blindly move `fast_vertex()`, `hot_command()`, `fifo_words_impl()`, `execute()`, `dl_replay()` or `vertex_plan()` across translation-unit boundaries.
+5. Audit buffer-capacity and index arithmetic around frame vertices, indices, batch limits, display-list events, layout plans and retained blocks. Explicitly establish bounds before addition, multiplication and narrowing.
+6. Keep fixed-point matrix semantics and register behaviour unchanged. Preserve the existing matrix differential tests and CPU/GPU lighting oracle.
+7. Check resulting normal-build function sizes and generated call structure against the frozen baseline. Record whether any newly introduced cross-module call appears in the measured inner decoder.
+8. Document the justified remaining coupling: what data must be shared, why it must remain local and which tests defend it.
+
+**Avoidables:** Do not introduce a universal `kj_g3_context` passed to every helper, or an enormous private header exposing every `s_` global. Do not turn direct hot calls into callback tables. Do not change the display-list algorithm, use of `-fwrapv`, matrix rounding, cache key, vertex ABI or producer-skip policy.
+
+**Regression traps:** Cache correctness depends on inherited state, changing matrix inputs, lighting and material dependencies, and content verification. A small-looking change to state capture or replay can break later pictures without changing the immediately rendered list. The existing `KJ_DL_VERIFY` and uncached paths must continue to be meaningful independent references.
+
+**Acceptance:** The remaining coupling is deliberate and documented. Cold responsibilities have been extracted or simplified where safe. No hot-function code-size or hardware performance regression is accepted solely to make the file shorter.
+
+## **Phase D — Finish renderer diagnostics, lifecycle and style enforcement**
+
+### **Task 15 — Reduce renderer reporting complexity and harden formatting**
+
+**Priority:** Medium · **Scope:** Renderer diagnostics only.
+
+**Source references:** [renderer.c:220–286](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L220-L286), [renderer.c:286–425](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L286-L425), [renderer.c:446–507](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L446-L507).
+
+**Coffeepot:** [§5, sequence and responsibility](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L195-L249), [§7, error handling](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L326-L354).
+
+**Deliverables**
+
+1. Keep `kj_ctr_publish_frame()` as the high-level coordinator. Its phase ordering is already substantially improved and should not be redesigned.
+2. Separate diagnostic collection, per-window reset and formatting into named operations. Consider a `renderer_diag.c` only if it can own enough coherent reporting logic to justify an independent module.
+3. Avoid passing a long list of independent counters through positional parameters. Use a small internal snapshot describing exactly one reporting window.
+4. Preserve the rule that completed GPU-queue measurements belong to the previous submitted frame.
+5. Harden the bounded `[probe]` string construction: initialize the buffer, handle negative formatting returns, avoid out-of-range pointer arithmetic, and explicitly indicate truncation if useful.
+6. Test diagnostic formatting with zero, ordinary, very large and maximum-width values. Verify it neither overflows nor drops required reporting labels.
+7. Preserve the existing `[scene]`, `[gpu]`, `[ds]`, `[pace]` and `[gputime]` meanings and 600-picture window boundaries.
+
+**Avoidables:** Do not move GPU queue sampling to another point in the frame, change presentation skipping, or move renderer lifetime management into a diagnostics module. Do not add dynamic string allocation for reports.
+
+**Regression traps:** `C3D_GetDrawingTime()` is associated with a completed queue, not necessarily the frame currently being recorded. A successful formatter refactor can still produce incorrect measurements if sampling and resets move across `FrameBegin` or `FrameEnd`.
+
+**Acceptance:** Reporting is easier to inspect, handles bounded output safely and produces equivalent correctly attributed measurements.
+
+### **Task 16 — Verify resource-failure and teardown boundaries after the new splits**
+
+**Priority:** Medium–High · **Scope:** Renderer-owned and child-owned resources.
+
+**Source references:** [renderer.c:59–89](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L59-L89), [renderer.c:121–204](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L121-L204), [g2d.c:1091–1127](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L1091-L1127), [g3d.c:64–93](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g3d/g3d.c?utm_source=chatgpt.com#L64-L93).
+
+**Coffeepot:** [§6, cleanup paths](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L251-L305), [§14, GPU memory and synchronization](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L552-L581).
+
+**Deliverables**
+
+1. Recheck renderer initialization failure at each stage: C3D, targets, G3 storage, G2D and G3D.
+2. Verify partial cleanup cannot double-free objects or call a destructor on an uninitialized resource.
+3. Check module-specific ownership of linear allocations, ordinary heap buffers, textures, targets and shader programs.
+4. Confirm that GPU-visible resources are not freed until the prior GPU work has completed.
+5. Ensure retained G2D allocations remain owned by the retained module, not accidentally freed by both the compositor and its storage helper after Task 8.
+6. Verify optional degradation: missing native-text atlas falls back to legacy rendering, missing wide art falls back to side fills, and missing G3 batch-join scratch falls back to direct rendering.
+7. Add failure-injection tests where practical, rather than restructuring already correct lifecycle code merely for cosmetic symmetry.
+
+**Avoidables:** Do not merge child-module destructors into `renderer.c`, use `free` on linear allocations, or make optional visual features fatal to application startup.
+
+**Regression traps:** GPU resource destruction order matters. A path that appears safe in host tests may still fail on real hardware if it frees a buffer that a queued PICA command references. Repeated initialization tests must respect which lifecycle transitions are actually supported.
+
+**Acceptance:** Resource owners remain unique, every supported failure path is safe, and no graceful fallback has been lost.
+
+### **Task 17 — Finish scoped Coffeepot C-style compliance**
+
+**Priority:** Medium · **Scope:** First-party files touched by this continuation.
+
+**Source references:** [g2d.c:119–121](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d.c?utm_source=chatgpt.com#L119-L121), [g2d_layers.c:309–318](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_layers.c?utm_source=chatgpt.com#L309-L318), [kj_g3.c:4040–4049](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_g3.c?utm_source=chatgpt.com#L4040-L4049), [g2d_effects.c:1–8](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/g2d/g2d_effects.c?utm_source=chatgpt.com#L1-L8), [check_format.py](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tools/check_format.py?utm_source=chatgpt.com).
+
+**Coffeepot:** [§2, formatting](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L48-L99), [§3, meaningful names](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L101-L128), [§16, comments](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L604-L629).
+
+**Deliverables**
+
+1. Correct mechanically damaged comments, particularly “must kj_g2d_run last” in `draw_layer()`.
+2. Correct unbraced conditionals in the touched source, including the affine BG bounds checks and the `if (outer)` in the G3 profiling path.
+3. Remove obvious redundant expressions where equivalence is trivial and verified, such as the identical branches of `ext16 ? (128 << ...) : (128 << ...)` in `g2d_layers.c`.
+4. Review newly introduced local names. Use simple names for local variables; reserve the `kj_g2d_` and `kj_g3_` prefixes for symbols that need subsystem-level disambiguation.
+5. Confirm every new or modified exported function has a declaration in the appropriate header and a documented result/failure contract.
+6. Verify headers compile independently and include their direct dependencies.
+7. Keep the pinned clang-format version, `18.1.8`, and the strict first-party warning flags. Add a targeted automated check for unbraced conditionals if reliable; do not pretend clang-format enforces the entire style guide.
+8. Correct stale architecture comments only where the owning module changed. Preserve historical measurements explaining non-obvious optimizations.
+
+**Avoidables:** Do not mass-rename everything, reformat vendored code, change public DS compatibility API spellings, or introduce style-only changes to large optimized sections without tests. Do not edit the game decomp for naming consistency.
+
+**Regression traps:** Preserve the DS-side ABI, short-enum versus four-byte-enum distinction and fixed-width bridge types. A seemingly harmless type change can produce binary layout mismatches across the bridge. Existing fixed-point behaviour and build flags are intentional.
+
+**Acceptance:** Touched first-party code passes formatting and strict warnings, and its comments, names, declarations and contracts agree with the actual implementation.
+
+## **Phase E — Full validation and merge gate**
+
+### **Task 18 — Expand host regression coverage and enforce the relevant build variants**
+
+**Priority:** High · **Scope:** Native test runner, CI and test fixtures.
+
+**Source references:** [run_host.py:65–98](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/run_host.py?utm_source=chatgpt.com#L65-L98), [check_hotpaths.py:85–198](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/tests/native/check_hotpaths.py?utm_source=chatgpt.com#L85-L198), [build.yml](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/.github/workflows/build.yml?utm_source=chatgpt.com), [kj_bridge.h:343–365](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/runtime/kj_bridge.h?utm_source=chatgpt.com#L343-L365).
+
+**Coffeepot:** [§17, testing and warnings](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L631-L664), [§18, review checklist](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L665-L683).
+
+**Deliverables**
+
+1. Ensure the default host suite includes every new regression from Tasks 3–7 and the G2D/G3 structural work.
+2. Keep separate normal and profile test configurations where diagnostic code is conditionally compiled.
+3. Retain the current reference-versus-current, cached-versus-uncached, CPU/GPU lighting and producer-capture tests.
+4. Add host AddressSanitizer/UndefinedBehaviorSanitizer variants for suitable pure-C modules where supported. Keep them separate from production compiler flags.
+5. Verify that sanitizer-enabled tests still exercise meaningful production code rather than duplicated implementations in the test harness.
+6. Run the entire host suite on the supported CI Linux environment and the user's Windows development environment where available.
+7. Build both editions with strict first-party warnings and the pinned toolchain. Record any platform-specific discrepancy instead of hiding it with global warning suppressions.
+8. Add a final CI summary that explicitly reports the reference SHA, test configurations, pass/fail results and both-edition build status.
+
+**Avoidables:** Do not add proprietary ROM assets to CI. Do not treat a sanitizer pass as proof of GPU cache-coherency correctness. Do not disable assertions or skip difficult tests to obtain a green result.
+
+**Regression traps:** Some DS-compatible arithmetic relies on documented target/compiler behaviour. Investigate sanitizer warnings carefully; do not blindly rewrite fixed-point semantics and call it a sanitizer fix. The G3 reference side must always compile against the correct historical source and headers.
+
+**Acceptance:** A clean checkout passes the full expanded suite with reproducible references and no skipped required tests.
+
+### **Task 19 — Perform the Old 3DS performance and gameplay regression matrix**
+
+**Priority:** Critical for final acceptance · **Scope:** Testing and evidence only.
+
+**Source references:** [testing.md](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/testing.md?utm_source=chatgpt.com), [code-cleanup-baseline.md:62–84](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/code-cleanup-baseline.md?utm_source=chatgpt.com#L62-L84), [code-cleanup-acceptance.md:64–77](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/code-cleanup-acceptance.md?utm_source=chatgpt.com#L64-L77), [renderer.c:446–507](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/src/graphics/renderer.c?utm_source=chatgpt.com#L446-L507).
+
+**Coffeepot:** [§14, Old 3DS as the baseline](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L552-L561), [§15, performance verification](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L583-L602).
+
+**Deliverables**
+
+Use the same physical Old 3DS, edition, input trace, render configuration and normal-build flags for each before/after comparison. Test these scenarios:
+
+| Scenario                         | Primary risks                                          |
+| -------------------------------- | ------------------------------------------------------ |
+| HeartGold intro and Ho-Oh        | Lit geometry, W-buffer, frame submission, audio        |
+| SoulSilver intro and Lugia       | Edition-specific geometry, animation, textures         |
+| Goldenrod idle                   | G3 cache-hit efficiency, retained 2D reuse             |
+| Goldenrod walking                | Changed display lists, palette snapshots, invalidation |
+| Route 34 and grass               | Producer capture, scene changes, 3D culling            |
+| Wild and trainer battles         | BG/OBJ priorities, blending, native text, transitions  |
+| Field menus, bag, party and PC   | Retained layers, OAM, text, screen switching           |
+| Fly and dark-cave effects        | Window/scissor/brightness correctness                  |
+| Native 1× and 2× field modes     | Offscreen state restoration and scaling                |
+| HOME, suspend, close and restart | Resource lifetime, GPU completion, audio               |
+| Whirl Islands Lugia event        | Existing hardware crash regression tracking            |
+| Pokémon deposit                  | Existing functional failure regression tracking        |
+
+For each performance scene, collect repeated runs covering at least 600 displayed pictures per run, ideally three matching runs where practical. Record game-logic p50/p95, active CPU time, frame interval distribution, skipped presentations, GPU wait/submission time, G3 FIFO calls/words, retained-list hits/misses, texture uploads and comparison work, G2D reuse/rebuild counts, command-buffer usage and available memory.
+
+Check the profile build separately to explain bottlenecks. **Use the normal build to decide whether performance regressed.** Never directly compare profile-build frame times against normal-build frame times.
+
+Flag any repeatable p50 or p95 regression exceeding 5%, any new sustained 30 Hz deadline failure, new presentation skips, or new visual corruption. Investigate and repeat measurements before accepting it as noise.
+
+**Avoidables:** Do not “fix” results by disabling rendering, dropping geometry, changing field settings, raising clocks or using New 3DS measurements as Old 3DS evidence.
+
+**Regression traps:** Old open issues are not automatically cleanup regressions. Establish whether each failure exists in the original baseline; document it separately. Do not expand this cleanup into implementation of widescreen fixes or unrelated gameplay features.
+
+**Acceptance:** There is concrete before/after O3DS evidence, no unexplained performance regression, and a clear list of pre-existing versus newly introduced issues.
+
+### **Task 20 — Final source audit, documentation and merge decision**
+
+**Priority:** Critical · **Scope:** Acceptance evidence and only necessary final corrections.
+
+**Source references:** [code-cleanup-acceptance.md](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/code-cleanup-acceptance.md?utm_source=chatgpt.com), [architecture.md](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/architecture.md?utm_source=chatgpt.com), [status.md](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/docs/status.md?utm_source=chatgpt.com), [AGENTS.md](https://github.com/estyseesghosts/kohjoh/blob/f1b3708/AGENTS.md?utm_source=chatgpt.com).
+
+**Coffeepot:** [§18, complete acceptance checklist](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L665-L683), [§16, documentation reflecting actual constraints](https://github.com/estyseesghosts/coffeepot/blob/209c8ed/c-style-guide.md?utm_source=chatgpt.com#L604-L629).
+
+**Deliverables**
+
+1. Re-review every changed source file, not just the new modules. Confirm no duplicated validation, hidden global dependency, stale declaration, contradictory comment or abandoned compatibility shim remains.
+2. Inspect the final call graph and module dependencies. The G2D compositor must not depend on retained-cache implementation details unnecessarily; G3 storage must not depend on live geometry semantics; reporting must not control rendering.
+3. Run a final `git diff --check`, formatting pass, complete native suite, full-branch differential, strict HeartGold/SoulSilver builds and available emulator/hardware tests.
+4. Check that all source files added by the continuation are included correctly in both build configurations and every relevant host fixture.
+5. Update `docs/architecture.md` with actual owners and interfaces, including the reason selected G3 hot paths remain together.
+6. Update the cleanup acceptance record with each task's commit, tests, measured outcomes, known limitations and unresolved risks.
+7. Explicitly identify anything that could not be tested, especially O3DS-only behaviour. Do not convert unavailable evidence into a success claim.
+8. Verify the branch still contains everything from `main`. If main has advanced, investigate and integrate genuine main-only changes before merging.
+9. Remove temporary test scaffolding, dead compatibility aliases and unnecessary comments only after confirming no consumers remain.
+10. Finish with a concise technical report: confirmed bugs repaired, new tests, responsibility boundaries changed, G3 functions intentionally left together, binary size changes, O3DS performance results and remaining open issues.
+
+**Avoidables:** Do not merge simply because CI is green. Do not continue refactoring indefinitely looking for an arbitrary file-length target. Do not delete historical performance explanations or document planned features as implemented.
+
+**Regression traps:** A final tidy-up commit can still damage carefully verified behaviour. Run the complete checks after the final source change, not just before it. Any post-verification code adjustment invalidates the corresponding verification result until rerun.
+
+**Acceptance:** The continuation is ready to merge only when its correctness gates pass, its ownership boundaries are defensible, both editions build, and no new unexplained hardware performance or gameplay regression remains.
+
+## **Intended final ownership**
+
+The result should retain a relatively small, coherent module layout rather than proliferating helpers.
+
+G2D — expected ownership
+
+| `g2d.c`          | Screen orchestration, span preparation, priority ordering, rendering decisions and wide-art composition |
+| ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `g2d_layers.c`   | BG/OBJ decoding and palette/tile generation                                                             |
+| `g2d_effects.c`  | Windows, blend, brightness, coordinate transforms and PICA effect state                                 |
+| `g2d_retained.c` | Cache storage, exact validation, snapshots, allocation, invalidation and lifetime                       |
+| `wideart.c`      | Wide-art blob validation, texture ownership and picture lookup                                          |
+
+G3 — expected ownership
+
+| `kj_g3.c`                        | Live DS state, FIFO decoding, command execution, batch assembly, recording and state-dependent replay |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `kj_g3_matrix.c`                 | Pure fixed-point matrix operations                                                                    |
+| `kj_g3_arena.c`                  | Raw retained display-list arena allocation and lifetime                                               |
+| `kj_g3_dl_store.c` (new)         | Retained-entry storage, lookup/replacement and cache flush coordination                               |
+| `kj_g3_diag.c` (conditional new) | Cold G3 diagnostics formatting/reporting, when the boundary is justified                              |
+
+Do not create `kj_g3_diag.c` or `renderer_diag.c` merely because this plan names them as possible modules. They are justified only if the implementation moves a coherent reporting responsibility without introducing a broad shared-state interface.
+
+## **Stopping conditions**
+
+The implementer must stop and investigate rather than work around a failure when any of the following occurs:
+
+- A native differential changes without a deliberately approved semantic correction.
+- A new G3 split increases hot-path work or changes frame timing significantly.
+- Cache validity becomes based on a weaker condition than the exact source data consumed.
+- A new module needs direct access to large groups of unrelated mutable globals.
+- Test coverage is reduced because a function moved files.
+- An allocation failure begins leaving a partially valid object or corrupting existing state.
+- Any gameplay visual changes unexpectedly outside the specific wrapped-map bug repair.
+- The two editions behave differently without an edition-specific explanation.
+
+**Scope boundary:** This is a twenty-task cleanup continuation. Once completed, stop. Do not extend it automatically into a full G3 engine rewrite, new G2D rendering modes, or unrelated optimization work.
+
+The intended result is a cleaner codebase with **fewer hidden contracts, smaller and more meaningful ownership boundaries, stronger regression evidence, and unchanged rendering performance**. Some substantial G3 code may still belong in one file. That is acceptable when its shared live state and measured hot-path requirements justify it; moving the same coupling into a private header would not be an improvement.
