@@ -41,8 +41,11 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   own readiness. `kj_renderer_init` unwinds through `kj_renderer_exit` on any
   failure, and `kj_renderer_exit` waits for outstanding GPU work before
   freeing buffers the PICA may still read. The renderer owns the four G3
-  vertex/index buffers; `kj_g3_shutdown` frees only the G3 display-list arena
-  and clears the borrowed pointers.
+  vertex/index buffers; `kj_g3_shutdown` releases the G3-owned arena and cache
+  entries
+  and clears the borrowed pointers via `kj_g3_dl_store.c`. G3 initialisation
+  is one-way: a second `kj_g3_init` after shutdown is refused rather than
+  resurrecting stale live state.
 - Child modules own their resources: `targets.c` deletes a partial target
   pair, `gpu.c` tracks DVLB/program/arena stages, `atlas.c` has explicit
   readiness, `offscreen.c` cleans its texture, `text_render.c` unwinds its
@@ -66,9 +69,11 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   private [`g2d_internal.h`](../src/graphics/g2d/g2d_internal.h) context and
   run types. That header is included only inside `graphics/g2d`.
 - Retained-layer reuse stays next to the draw order because the cache records
-  exactly what the span pass consumed. `g2d_retained.c` owns the caches,
-  persistent allocations and exact byte comparison; the orchestrator decides
-  when a layer is reusable.
+  exactly what the span pass consumed. `g2d_retained.c` owns the caches, their
+  quad/band/char storage, exact byte comparison and invalidation; the
+  compositor only supplies narrow source descriptions and draw decisions.
+  `wideart.c` owns blob validation, the picture table and the wide-art texture;
+  a failed load leaves it empty so the compositor keeps side fills.
 
 - DS tiles are palette-expanded into a 1024×1024 RGBA5551 atlas
   ([`atlas.c`](../src/graphics/resources/atlas.c)), one DS tile per PICA 8×8
@@ -90,9 +95,21 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   private [`kj_g3_matrix.c`](../src/runtime/kj_g3_matrix.c) /
   [`kj_g3_matrix.h`](../src/runtime/kj_g3_matrix.h). The retained display-list
   bump arena is owner-isolated in
-  [`kj_g3_arena.c`](../src/runtime/kj_g3_arena.c) (`alloc`/`reset`/`release`);
-  command handlers, matrix stacks and list replay stay in `kj_g3.c`: those are
-  the measured hot path and share live DS state.
+  [`kj_g3_arena.c`](../src/runtime/kj_g3_arena.c) (`alloc`/`reset`/`release`).
+  Cache entries, the eight-probe lookup/replacement policy and arena flush
+  coordination belong to the new
+  [`kj_g3_dl_store.c`](../src/runtime/kj_g3_dl_store.c) behind a private
+  [`kj_g3_dl_internal.h`](../src/runtime/kj_g3_dl_internal.h); it never reads
+  matrices, lighting, primitive state or FIFO state. Cold report formatting is
+  isolated in [`kj_g3_diag.c`](../src/runtime/kj_g3_diag.c) and
+  [`renderer_diag.c`](../src/graphics/renderer_diag.c); both format captured
+  snapshots and neither influences rendering.
+- Command handlers, matrix stacks, primitive assembly, `fast_vertex`,
+  `hot_command`, `execute`, `fifo_words_impl`, `dl_replay` and `vertex_plan`
+  stay in `kj_g3.c` on purpose: they read and mutate the same live DS state on
+  every vertex/command, and moving them would add cross-TU calls to the
+  measured hot path without O3DS evidence that the cost is neutral. The
+  cached/uncached/verify differential fixtures defend that locality.
 
 - The DS side interprets matrix stacks (20.12 fixed), texgen and readable
   box/position/vector tests on the CPU. NORMAL latches its transformed normal

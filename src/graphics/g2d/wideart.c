@@ -2,8 +2,8 @@
  * wideart.c: the wide art's pictures: the table and the texture.
  *
  * From Sinjoh (engine/graphics/g2d/wideart.c at 418dcf4, GPL-3.0, same
- * authors; kohjoh issue #14). Unchanged except an empty blob is "no
- * pictures" and the temporary texel dump is gone.
+ * authors; kohjoh issue #14). This port added package-time blob validation
+ * and a transactional loader; see below.
  *
  * The pictures are made at package time (tools/wideart/pack_wideart.py) and
  * come in as one blob: a header, a table of pictures (the layer's art key
