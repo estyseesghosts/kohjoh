@@ -27,6 +27,13 @@ bool kj_g2d_cache_alloc(kj_g2d_layer_cache *lc) {
     return lc->quads != NULL;
 }
 
+bool kj_g2d_band_alloc(kj_g2d_layer_cache *lc) {
+    if (lc->band == NULL) {
+        lc->band = linearAlloc(2u * 4u * sizeof(kj_v2d));
+    }
+    return lc->band != NULL;
+}
+
 void kj_g2d_layer_cache_reset(kj_g2d_layer_cache *lc) {
     /* chars is malloc'd; quads and band are PICA-visible linear memory.
      * Do not mix the allocator families. */

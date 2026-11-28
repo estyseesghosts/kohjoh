@@ -96,6 +96,9 @@ extern uint32_t kj_g2d_skipped_screens, kj_g2d_reused_layers, kj_g2d_rebuilt_lay
 extern uint32_t kj_g2d_char_bytes_compared;
 
 bool kj_g2d_cache_alloc(kj_g2d_layer_cache *lc);
+/* Lazily acquire the wide-art band quad storage. The retained module owns
+ * both its allocation and its release, like the quad array. */
+bool kj_g2d_band_alloc(kj_g2d_layer_cache *lc);
 void kj_g2d_layer_cache_reset(kj_g2d_layer_cache *lc);
 bool kj_g2d_chars_same(const kj_g2d_layer_cache *lc, const uint8_t *vram);
 void kj_g2d_chars_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t lo, uint32_t hi);
