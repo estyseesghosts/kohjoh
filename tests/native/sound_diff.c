@@ -12,8 +12,9 @@ static uint32_t next(void) {
 static uint64_t hash = 1469598103934665603ull;
 static void digest(const void *p, size_t n) {
     const unsigned char *b = p;
-    while (n--)
+    while (n--) {
         hash = (hash ^ *b++) * 1099511628211ull;
+    }
 }
 int main(void) {
     uint8_t source[2052];
@@ -21,8 +22,9 @@ int main(void) {
         NitroSoundVoice v = {0};
         Channel c = {0};
         int32_t L[128] = {0}, R[128] = {0}, values[128] = {0};
-        for (unsigned i = 0; i < sizeof(source); ++i)
+        for (unsigned i = 0; i < sizeof(source); ++i) {
             source[i] = next();
+        }
         source[2] %= 89;
         c.v = &v;
         c.source = source;
@@ -37,8 +39,9 @@ int main(void) {
         c.pan = next() % 128;
         c.shift = next() % 5;
         c.step = ((uint64_t)(next() % 5) << 32) | next();
-        if (test & 1)
+        if (test & 1) {
             c.step = (uint32_t)c.step;
+        }
         v.running = 1;
         v.phase = next();
         v.sampleIndex = 0;

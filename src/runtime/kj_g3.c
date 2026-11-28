@@ -1962,7 +1962,8 @@ static u32 s_fifo_calls;
  * writes the live DS command/geometry state on every decoded block, and a
  * cross-TU boundary would add calls to the measured hot path without O3DS
  * evidence that the cost is neutral. Pure matrix support lives in
- * kj_g3_matrix.c; the arena and cache entries remain owned here. */
+ * kj_g3_matrix.c; the arena and cache entries are owned by
+ * kj_g3_dl_store.c, and cold report formatting by kj_g3_diag.c. */
 
 /*
  * Retained display lists (OPT-003), event replay.
@@ -2827,8 +2828,9 @@ static void dl_replay(dl_entry *e, const uint32_t *words) {
 #endif
     dl_replay_impl(e, words);
 #ifndef HGSS_PROFILE_OFF
-    if (s_coarse_sample)
+    if (s_coarse_sample) {
         s_coarse_replay += svcGetSystemTick() - t;
+    }
 #endif
 }
 
@@ -3132,8 +3134,9 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
         execute(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
     }
 #ifndef HGSS_PROFILE_OFF
-    if (s_coarse_sample)
+    if (s_coarse_sample) {
         s_coarse_replay += svcGetSystemTick() - t;
+    }
 #endif
 }
 
@@ -3246,8 +3249,9 @@ static void decode_words(const uint32_t *words, size_t count) {
 #endif
     decode_words_impl(words, count);
 #ifndef HGSS_PROFILE_OFF
-    if (s_coarse_sample)
+    if (s_coarse_sample) {
         s_coarse_decode += svcGetSystemTick() - t;
+    }
 #endif
 }
 
@@ -3919,8 +3923,9 @@ void NitroPort_GxFifoWords(const uint32_t *words, size_t count) {
                        s_coarse_decode - decode, s_coarse_replay - replay, s_coarse_copy - copy);
     }
     --s_coarse_depth;
-    if (outer)
+    if (outer) {
         s_coarse_sample = false;
+    }
 #endif
 }
 

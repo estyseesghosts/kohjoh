@@ -116,7 +116,7 @@ static void draw_layer(const kj_g2d_fx *f, int layer, const drawable *d, bool fo
 #endif
             continue;
         }
-        /* A pass that changes bit 0 must kj_g2d_run last, or the other pass will
+        /* A pass that changes bit 0 must run last, or the other pass will
          * draw those same pixels again. The current layer's t2 selects which
          * pass changes it: opaque when t2 is set, blended otherwise. */
         for (int pass = 0; pass < 2; ++pass) {

@@ -273,7 +273,7 @@ uint32_t kj_g2d_affine_bg(const kj_g2d_span *c, int bg, bool ext16, kj_g2d_run *
     int32_t rx = (int32_t)(r32(c->regs, base + 8) << 4) >> 4;
     int32_t ry = (int32_t)(r32(c->regs, base + 12) << 4) >> 4;
     const float ox = rx / 256.0f, oy = ry / 256.0f;
-    const int size = ext16 ? (128 << (cnt >> 14)) : (128 << (cnt >> 14));
+    const int size = 128 << (cnt >> 14);
     const bool wrap = (cnt & 0x2000) != 0;
     const bool bpp8 = true;
     uint32_t char_base = ((cnt >> 2) & 15u) * 0x4000u;
@@ -307,14 +307,18 @@ uint32_t kj_g2d_affine_bg(const kj_g2d_span *c, int bg, bool ext16, kj_g2d_run *
     int ty0 = (int)floorf(tminy / 8.0f) - 1, ty1 = (int)floorf(tmaxy / 8.0f) + 1;
     const int tiles = size / 8;
     if (!wrap) {
-        if (tx0 < 0)
+        if (tx0 < 0) {
             tx0 = 0;
-        if (ty0 < 0)
+        }
+        if (ty0 < 0) {
             ty0 = 0;
-        if (tx1 > tiles - 1)
+        }
+        if (tx1 > tiles - 1) {
             tx1 = tiles - 1;
-        if (ty1 > tiles - 1)
+        }
+        if (ty1 > tiles - 1) {
             ty1 = tiles - 1;
+        }
     }
     if (tx1 < tx0 || ty1 < ty0) {
         return 0;

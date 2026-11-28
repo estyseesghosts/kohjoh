@@ -24,8 +24,9 @@ static uint32_t next(void) {
 static uint64_t hash = 1469598103934665603ull;
 static void digest(const void *p, size_t n) {
     const unsigned char *s = p;
-    while (n--)
+    while (n--) {
         hash = (hash ^ *s++) * 1099511628211ull;
+    }
 }
 int main(void) {
     kj_g3_storage st;
@@ -44,8 +45,9 @@ int main(void) {
             lists[l][n++] = (k & 1) ? 0x23222120 : 0x23232220;
             lists[l][n++] = next() & 32767;
             lists[l][n++] = next();
-            for (int j = 0; j < ((k & 1) ? 3 : 4); j++)
+            for (int j = 0; j < ((k & 1) ? 3 : 4); j++) {
                 lists[l][n++] = next();
+            }
         }
         lists[l][n++] = 0x41;
         sizes[l] = n;
@@ -56,19 +58,22 @@ int main(void) {
         NitroPort_GxDirectWrite(0x30, 0x12345678);
         NitroPort_GxDirectWrite(0x31, (f / 256) & 1 ? 0x9234abcd : 0x1234abcd);
         for (int l = 0; l < 16; l++) {
-            if (f % 7 == 0)
+            if (f % 7 == 0) {
                 lists[l][4] ^= 0x1234;
+            }
             if (l % 3 == 0) {
                 size_t n = 0;
                 while (n < sizes[l]) {
                     size_t c = 1 + next() % 11;
-                    if (c > sizes[l] - n)
+                    if (c > sizes[l] - n) {
                         c = sizes[l] - n;
+                    }
                     NitroPort_GxFifoWords(lists[l] + n, c);
                     n += c;
                 }
-            } else
+            } else {
                 NitroPort_GxFifoWords(lists[l], sizes[l]);
+            }
         }
         NitroPort_GxDirectWrite(0x50, 0);
         const kj_g3_frame *g = kj_g3_take_frame();
