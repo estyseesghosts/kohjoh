@@ -147,7 +147,9 @@ dl_entry *kj_g3_dl_store_lookup(const uint32_t *ptr, uint32_t count);
 void kj_g3_dl_store_reset(void);
 /* Arena release plus entry clear; the live engine clears borrowed buffers. */
 void kj_g3_dl_store_shutdown(void);
-/* Reporting-boundary flush count (returns and resets it). */
-uint32_t kj_g3_dl_store_take_flushes(void);
+/* Flush count: read and reset are separate so diagnostics can capture the
+ * whole window before zeroing it. */
+uint32_t kj_g3_dl_store_flushes(void);
+void kj_g3_dl_store_reset_flushes(void);
 
 #endif

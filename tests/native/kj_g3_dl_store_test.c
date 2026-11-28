@@ -179,11 +179,13 @@ static void test_reserve_bounds(void) {
 }
 
 static void test_flush_accounting_and_shutdown(void) {
-    kj_g3_dl_store_take_flushes(); /* drain earlier test resets */
+    kj_g3_dl_store_reset_flushes(); /* drain earlier test resets */
     kj_g3_dl_store_reset();
     kj_g3_dl_store_reset();
-    assert(kj_g3_dl_store_take_flushes() == 2u);
-    assert(kj_g3_dl_store_take_flushes() == 0u);
+    assert(kj_g3_dl_store_flushes() == 2u); /* capture does not reset */
+    assert(kj_g3_dl_store_flushes() == 2u);
+    kj_g3_dl_store_reset_flushes();
+    assert(kj_g3_dl_store_flushes() == 0u);
 
     const unsigned releases = s_releases;
     kj_g3_dl_store_shutdown();

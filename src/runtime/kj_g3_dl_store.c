@@ -72,8 +72,10 @@ void kj_g3_dl_store_shutdown(void) {
     memset(s_dl, 0, sizeof(s_dl));
 }
 
-uint32_t kj_g3_dl_store_take_flushes(void) {
-    const uint32_t n = s_flushes;
+uint32_t kj_g3_dl_store_flushes(void) {
+    return s_flushes;
+}
+
+void kj_g3_dl_store_reset_flushes(void) {
     s_flushes = 0;
-    return n;
 }

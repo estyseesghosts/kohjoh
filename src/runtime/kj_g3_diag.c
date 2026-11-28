@@ -1,0 +1,82 @@
+/*
+ * kj_g3_diag.c: cold G3 diagnostics formatting.
+ *
+ * This module owns no incrementing counter. It receives an immutable snapshot
+ * captured by kj_g3.c, formats it, and returns. Keeping the strings and rank
+ * selection here leaves the hot geometry engine free of report formatting and
+ * makes the capture/reset/log ordering explicit at the caller.
+ */
+
+#include "kj_g3_diag_internal.h"
+
+#include <nitro_port.h>
+
+void kj_g3_diag_log(const kj_g3_diag *d) {
+#ifdef HGSS_PROFILE_OFF
+    (void)d; /* all report lines are profile-only */
+#else
+    NitroPort_Log("[g3sample] random 1/64 FIFO calls: samples %lu total_ticks %llu decode_ticks "
+                  "%llu replay_ticks %llu (block_copy_ticks %llu nested, layout_ticks %llu "
+                  "nested); remainder includes lookup/recording and probe overhead",
+                  (unsigned long)d->sample_n, (unsigned long long)d->sample_total,
+                  (unsigned long long)d->sample_decode, (unsigned long long)d->sample_replay,
+                  (unsigned long long)d->sample_copy, (unsigned long long)d->sample_layout);
+    NitroPort_Log("[dltop] top 20 by sampled total ticks; random 1/64; omitted samples %lu ticks "
+                  "%llu; src NULL groups short calls; copy is inside replay; "
+                  "reject bits: batch=1 shared=2 drops/split=4 "
+                  "lit+matrix=8 swap=16 open-prim=32",
+                  (unsigned long)d->profile_overflow, (unsigned long long)d->profile_omitted_ticks);
+    for (uint32_t i = 0; i < d->profile_top_count; ++i) {
+        const dl_profile *p = &d->profile_top[i];
+        NitroPort_Log("[dltop] src %p caller %p words %lu n %lu hits %lu swaps %lu-%lu "
+                      "ticks total/decode/replay/copy/max %llu/%llu/%llu/%llu/%llu "
+                      "copy_bytes %llu normals/misses %lu/%lu reject %lx rechecks %lu",
+                      (const void *)p->source, (void *)p->caller, (unsigned long)p->words,
+                      (unsigned long)p->samples, (unsigned long)p->hits,
+                      (unsigned long)p->first_swap, (unsigned long)p->last_swap,
+                      (unsigned long long)p->total, (unsigned long long)p->decode,
+                      (unsigned long long)p->replay, (unsigned long long)p->copy,
+                      (unsigned long long)p->max_ticks, (unsigned long long)p->copy_bytes,
+                      (unsigned long)p->normals, (unsigned long)p->shade_misses,
+                      (unsigned long)p->rejects, (unsigned long)p->rechecks);
+    }
+    NitroPort_Log(
+        "[dllayout] compiled plans checks %lu steps %lu generic %lu rebuilds %lu keylogs %lu",
+        (unsigned long)d->layout_checks, (unsigned long)d->layout_steps,
+        (unsigned long)d->layout_generic, (unsigned long)d->layout_rebuilds,
+        (unsigned long)d->key_logs);
+    NitroPort_Log("[dlplan] live command plans calls %lu words %lu "
+                  "(decode work, not retained vertex hits)",
+                  (unsigned long)d->plan_calls, (unsigned long)d->plan_words);
+#ifdef KJ_G3_CULL
+    NitroPort_Log("[g3cull] retained blocks tested %lu culled %lu (vertices %lu triangles %lu not "
+                  "copied or drawn)",
+                  (unsigned long)d->cull_tests, (unsigned long)d->cull_blocks,
+                  (unsigned long)d->cull_verts, (unsigned long)d->cull_tris);
+#endif
+    NitroPort_Log("[g3capture] producer skips %lu (FIFO words %llu); swapped scenes captured %lu "
+                  "discarded %lu; "
+                  "discarded vertices %llu indices %llu (DS state/tests/counts still executed)",
+                  (unsigned long)d->skipped_producers, (unsigned long long)d->skipped_producer_fifo,
+                  (unsigned long)d->captured_scenes, (unsigned long)d->discarded_scenes,
+                  (unsigned long long)d->discarded_vertices,
+                  (unsigned long long)d->discarded_indices);
+#endif /* HGSS_PROFILE_OFF */
+
+    /* These two were previously printed in normal builds even though their
+     * counters are compiled out there. Report them only with profiling on. */
+#ifndef HGSS_PROFILE_OFF
+    NitroPort_Log("[dlwhy] batch-in-block %lu shared-verts %lu straddle/drops %lu lit+matrix %lu "
+                  "swap %lu open-prim %lu flushes %lu",
+                  (unsigned long)d->why[0], (unsigned long)d->why[1], (unsigned long)d->why[2],
+                  (unsigned long)d->why[3], (unsigned long)d->why[4], (unsigned long)d->why[5],
+                  (unsigned long)d->flushes);
+    NitroPort_Log("[dlcov] bypass: small %lu split %lu open-begin %lu (begin first %lu)",
+                  (unsigned long)d->cov[DLC_SMALL], (unsigned long)d->cov[DLC_SPLIT],
+                  (unsigned long)d->cov[DLC_BEGIN], (unsigned long)d->cov[DLC_BEGIN_FIRST]);
+    NitroPort_Log("[dlcov] words: short %lu new %lu changed %lu never %lu hit %lu keymiss %lu",
+                  (unsigned long)d->cov[DLC_SHORT], (unsigned long)d->cov[DLC_NEW],
+                  (unsigned long)d->cov[DLC_CHANGED], (unsigned long)d->cov[DLC_NEVER],
+                  (unsigned long)d->cov[DLC_HIT], (unsigned long)d->cov[DLC_KEY]);
+#endif
+}
