@@ -138,9 +138,10 @@ void *kj_g3_dl_store_alloc(uint32_t bytes);
 bool kj_g3_dl_store_reserve(void **ptr, uint32_t *cap, uint32_t need, uint32_t elem);
 uint32_t kj_g3_dl_store_used(void);
 
-/* Identity + word-count lookup, first empty slot, then deterministic
- * eight-probe LRU replacement. Returns NULL only if every probed slot is
- * occupied (the caller then decodes live). */
+/* Identity + word-count lookup, first empty slot in the probe sequence, then
+ * deterministic eight-probe LRU replacement. With 1024 slots the eight probes
+ * always find a slot, so the result is never NULL; the caller's NULL fallback
+ * is retained only as a defensive branch. */
 dl_entry *kj_g3_dl_store_lookup(const uint32_t *ptr, uint32_t count);
 /* Wholesale cache flush: clears entries and rewinds the bump arena. */
 void kj_g3_dl_store_reset(void);

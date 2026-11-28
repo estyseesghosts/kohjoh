@@ -174,7 +174,7 @@ static void composite_world_2x(const kj_g2d_span *c, uint8_t stencil_flags, uint
     kj_gpu_tev_texture_modulate();
 
     for (int k = 0; k < 4; ++k) {
-        const float kj_g2d_phys_x = ox + (float)xs[k] * scale;
+        const float phys_x = ox + (float)xs[k] * scale;
         const float phys_row = (float)ys[k] * scale;
         /* Exact nearest-neighbour mapping, derived from the corrected
          * make_fixup(): offscreen texel (wx,wy) lives at texture (wy,wx).
@@ -184,7 +184,7 @@ static void composite_world_2x(const kj_g2d_span *c, uint8_t stencil_flags, uint
          * 200 rows of the 256-row backing texture and reverses the DS-y axis.
          * Undo both exactly: flip u, and offset v by the 56 padding rows. */
         const float u = 8.0f * (240.0f - phys_row);
-        const float vv = 8.0f * (kj_g2d_phys_x + 112.0f);
+        const float vv = 8.0f * (phys_x + 112.0f);
         v[k] = (kj_v2d){(int16_t)xs[k],
                         (int16_t)ys[k],
                         (int16_t)lroundf(u),

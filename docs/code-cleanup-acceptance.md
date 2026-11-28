@@ -133,3 +133,58 @@ Deviations and open questions:
   `textures.h`, called before `kj_g3d_take_stats()` resets them.
 - Task 10: `[dlwhy]`/`[dlcov]` are still logged in normal builds. Whether to
   guard them with `#ifndef HGSS_PROFILE_OFF` is a user decision, left open.
+
+## Cleanup pass 3 (tasks 1-20)
+
+One commit per task. Every commit passed `python tools/check_format.py`
+(clang-format 18.1.8 plus the scoped unbraced-body check) and, where the task
+changed tests or code, `KJ_CHECK_BRANCH_BASE=1 python tests/native/run_host.py`.
+Both editions and the two profile variants built with the pinned devkitARM
+toolchain and strict first-party flags. All 20 tasks are local; nothing was
+pushed.
+
+| Task | Commit | Outcome and checks |
+| --- | --- | --- |
+| 1 | `3849a23` | Frozen baseline: host hashes, four builds, symbol sizes, `docs/cleanup-3-baseline.md`. |
+| 2 | `5318a28` | Full-branch reference resolution, `--expect-hash`, hot-path gate; deliberate failures rejected. |
+| 3 | `a8352c0` | Wrapped BG maps retain logical length; two-segment compare; `test_wrapped_map.py` fails on the old oracle, passes on production. |
+| 4 | `2c5f0ba` | Palette bytes compared vs copied separated; normal/profile fixtures pass. |
+| 5 | `92114a1` | Texture stats forwarded through one path; `kj_tex_peek_stats()` removed; four builds. |
+| 6 | `a882d95` | Bounded arena/reserve arithmetic; fault-injection test; `fifo_words_impl` 0x2174 → 0x22fc then reduced in Task 14. |
+| 7 | `548351f` | Private wide-art loader with blob/record validation; packer/runtime compatibility test. |
+| 8 | `f3570c3` | Retained validation/snapshot ownership moved into `g2d_retained.c`; `test_g2d_retained.py`. |
+| 9 | `1b5109e` | Retained invalidation and slot-touch tests added. |
+| 10 | `d48730d` | Profile-only wide-art key counters; no O3DS run (`docs/cleanup-3-wideart-measurement.md`). |
+| 11 | `71410f1` | `kj_g3_dl_store.c` owns entries, eight-probe replacement and arena flush; store failure tests; generated-code comparison recorded. |
+| 12 | `9a02252` | Diagnostics capture/reset/log split; `kj_g3_diag.c`; profile vs normal logging tested. |
+| 13 | `aba6873` | One-way init/shutdown lifecycle; `test_g3_lifecycle.py`. |
+| 14 | `b75ba13` | Dead state removed, bounds proven, cold helpers extracted; sizes vs baseline recorded in `docs/cleanup-3-g3-core.md`. |
+| 15 | `dff6063` | Renderer report snapshot, hardened `[probe]`; `test_renderer_diag.py`. |
+| 16 | `11da92b` | Retained band allocation ownership completed; retained and renderer storage failure injection. |
+| 17 | `e44e652` | Scoped style fixes, `check_unbraced.py`, `check_headers.py`; all touched headers compile standalone. |
+| 18 | `d94d6ad` | Sanitizer variants and CI summary; sanitizer runtime unavailable on this Windows host (reported, not passed). |
+| 19 | `d54ff34` | Full O3DS matrix recorded as **pending — no device**; no results estimated. |
+| 20 | final | Final diff audit, docs and validation; this section. |
+
+Measured outcomes: sound, g3, matrix, dependency, capture, lit-plan, GPU
+lighting, cull and pure-state differential hashes are unchanged from the
+frozen baseline. `NitroPort_GxFifoWords` 0x4, `fast_vertex` 0x55c, `execute`
+0x162c, `kj_screen_draw` 0x7e8, `kj_ctr_publish_frame` 0x1a8 and all matrix
+symbols are identical. `fifo_words_impl` is 0x224c (baseline 0x2174): the
+increase is the Task 06 bounded reserve and Task 11 store boundary, not a
+code-length refactor. Normal-build .3dsx grew from 5,957,388 to 5,957,860
+bytes (silver) after the new translation units.
+
+Known limitations and unresolved risks:
+
+- O3DS performance and gameplay matrix (Task 19) is **pending: no Old 3DS**;
+  no neutral-performance claim is made for the cross-TU lookup.
+- ASan/UBSan variants are not run on this Windows/MSYS2 host (no runtimes);
+  Linux CI is set up to run them, but that result is not available here.
+- No Linux CI run, emulator capture or windowed/scripted-input run was
+  performed; those require the user's environment/permission.
+- `docs/cleanup-3.txt` remains untracked in this worktree; it was the task
+  source, not a deliverable.
+- The `dl_profile_report()` macro in `kj_g3.c` is a live test compatibility
+  alias with consumers in `g3_diff.c`; it must stay while that fixture is
+  shared with the reference source.
