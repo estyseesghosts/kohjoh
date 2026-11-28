@@ -21,6 +21,29 @@ void kj_g3_diag_log(const kj_g3_diag *d) {
                   (unsigned long)d->sample_n, (unsigned long long)d->sample_total,
                   (unsigned long long)d->sample_decode, (unsigned long long)d->sample_replay,
                   (unsigned long long)d->sample_copy, (unsigned long long)d->sample_layout);
+#ifdef KJ_G3_REPLAY_DIAG
+    {
+        const uint64_t accounted = d->sample_state_ticks + d->sample_vis_ticks +
+                                   d->sample_palette_ticks + d->sample_tail_ticks +
+                                   d->sample_copy;
+        const uint64_t remainder =
+            d->sample_replay > accounted ? d->sample_replay - accounted : 0;
+        NitroPort_Log("[g3replay] sampled replay ticks state %llu visibility %llu palette %llu "
+                      "tail %llu copy %llu remainder %llu; stage samples %lu/%lu/%lu/%lu "
+                      "calls %lu execs %lu (one stage timed per sampled call)",
+                      (unsigned long long)d->sample_state_ticks,
+                      (unsigned long long)d->sample_vis_ticks,
+                      (unsigned long long)d->sample_palette_ticks,
+                      (unsigned long long)d->sample_tail_ticks,
+                      (unsigned long long)d->sample_copy, (unsigned long long)remainder,
+                      (unsigned long)d->sample_stage_counts[0],
+                      (unsigned long)d->sample_stage_counts[1],
+                      (unsigned long)d->sample_stage_counts[2],
+                      (unsigned long)d->sample_stage_counts[3],
+                      (unsigned long)d->sample_replay_calls,
+                      (unsigned long)d->sample_replay_execs);
+    }
+#endif
     NitroPort_Log("[dltop] top 20 by sampled total ticks; random 1/64; omitted samples %lu ticks "
                   "%llu; src NULL groups short calls; copy is inside replay; "
                   "reject bits: batch=1 shared=2 drops/split=4 "

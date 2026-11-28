@@ -28,6 +28,7 @@ typedef struct slot_info {
     uint32_t pal_version;
     uint32_t last_frame;
     uint8_t bytes[64];
+    uint32_t used_idx[8]; /* indices present in this tile (index 0 omitted) */
     uint8_t used;
     uint8_t transparent;
     uint8_t bpp8;
@@ -110,15 +111,36 @@ void kj_palette_check(kj_palette *p) {
         return;
     }
     p->checked_frame = s_frame;
+#ifndef HGSS_PROFILE_OFF
+    ++s_stats.pal_checks;
+#endif
     if (p->version != 0 && memcmp(p->shadow, p->colors, p->count * 2u) == 0) {
         return;
+    }
+    uint32_t changed[8] = {0};
+#ifndef HGSS_PROFILE_OFF
+    unsigned nchanged = 0;
+#endif
+    for (unsigned i = 1; i < p->count; ++i) {
+        if (p->shadow[i] != p->colors[i]) {
+            changed[i >> 5] |= 1u << (i & 31u);
+#ifndef HGSS_PROFILE_OFF
+            ++nchanged;
+#endif
+        }
     }
     memcpy(p->shadow, p->colors, p->count * 2u);
     for (unsigned i = 0; i < p->count; ++i) {
         p->converted[i] = to_rgba5551(p->shadow[i]);
     }
     p->converted[0] &= 0xFFFEu; /* index 0 is transparent */
+
+    memcpy(p->last_changed, changed, sizeof(changed));
     ++p->version;
+#ifndef HGSS_PROFILE_OFF
+    ++s_stats.pal_bumps;
+    s_stats.pal_indices_changed += nchanged;
+#endif
 }
 
 static void table_remove(uint64_t key) {
@@ -175,6 +197,7 @@ static void convert(uint16_t slot, const uint8_t *tile, bool bpp8, const kj_pale
                     slot_info *info) {
     uint16_t *dst = s_texels + (uint32_t)slot * 64u;
     const uint16_t *conv = pal->converted;
+    memset(info->used_idx, 0, sizeof(info->used_idx));
     unsigned any = 0;
 
     if (bpp8) {
@@ -182,6 +205,9 @@ static void convert(uint16_t slot, const uint8_t *tile, bool bpp8, const kj_pale
             const unsigned idx = tile[i];
             any |= idx;
             dst[s_morton[i]] = idx ? conv[idx] : 0;
+            if (idx != 0u) {
+                info->used_idx[idx >> 5] |= 1u << (idx & 31u);
+            }
         }
         memcpy(info->bytes, tile, 64);
     } else {
@@ -191,6 +217,12 @@ static void convert(uint16_t slot, const uint8_t *tile, bool bpp8, const kj_pale
             any |= b;
             dst[s_morton[2 * i]] = lo ? conv[lo] : 0;
             dst[s_morton[2 * i + 1]] = hi ? conv[hi] : 0;
+            if (lo != 0u) {
+                info->used_idx[0] |= 1u << lo;
+            }
+            if (hi != 0u) {
+                info->used_idx[0] |= 1u << hi;
+            }
         }
         memcpy(info->bytes, tile, 32);
     }
@@ -215,8 +247,35 @@ kj_tile_ref kj_atlas_tile(uint32_t source_id, const uint8_t *tile, uint32_t offs
     while (s_table[i] != EMPTY) {
         slot_info *info = &s_slots[s_table[i]];
         if (info->key == key) {
-            if (info->pal_version != pal->version || memcmp(info->bytes, tile, nbytes) != 0) {
-                convert(s_table[i], tile, bpp8, pal, info);
+            const bool pal_changed = info->pal_version != pal->version;
+            const bool bytes_changed = memcmp(info->bytes, tile, nbytes) != 0;
+            if (pal_changed || bytes_changed) {
+                /* A slot only one version behind can test the palette's last
+                 * change mask against its own indices with eight ANDs. A slot
+                 * further behind has an unknown change history, so it always
+                 * reconverts. */
+                bool relevant = true;
+#ifndef KJ_ATLAS_NO_SKIP
+                if (pal_changed && info->pal_version + 1u == pal->version) {
+                    relevant = false;
+                    for (unsigned w = 0; w < 8; ++w) {
+                        if ((info->used_idx[w] & pal->last_changed[w]) != 0u) {
+                            relevant = true;
+                            break;
+                        }
+                    }
+                }
+#endif
+                if (bytes_changed || relevant) {
+#ifndef HGSS_PROFILE_OFF
+                    if (pal_changed && !bytes_changed) {
+                        ++s_stats.conv_pal_only;
+                    } else if (bytes_changed) {
+                        ++s_stats.conv_bytes_changed;
+                    }
+#endif
+                    convert(s_table[i], tile, bpp8, pal, info);
+                }
                 info->pal_version = pal->version;
             }
             info->last_frame = s_frame;

@@ -76,6 +76,7 @@ void renderer_diag_log(const renderer_diag *d) {
     kj_log("[pace] 600 frames: late V-blanks %lu, resyncs %lu, presents skipped %lu",
            (unsigned long)d->late, (unsigned long)d->resyncs, (unsigned long)d->skipped_presents);
     kj_log("[gpu] 600 frames: atlas lookups %lu conversions %lu evictions %lu full %lu; "
+           "pal checks %lu bumps %lu indices changed %lu conv pal-only %lu bytes %lu; "
            "3D batches %lu draws %lu tris %lu state skips %lu "
            "join groups %lu joined %lu (batches %lu) declined %lu "
            "tex uploads %lu tex bytes compared %lu "
@@ -84,7 +85,10 @@ void renderer_diag_log(const renderer_diag *d) {
            "format5 entries %lu",
            (unsigned long)d->atlas_lookups, (unsigned long)d->atlas_conversions,
            (unsigned long)d->atlas_evictions, (unsigned long)d->atlas_full,
-           (unsigned long)d->batches, (unsigned long)d->g3d_draws, (unsigned long)d->triangles,
+           (unsigned long)d->pal_checks, (unsigned long)d->pal_bumps,
+           (unsigned long)d->pal_indices_changed,
+           (unsigned long)d->conv_pal_only, (unsigned long)d->conv_bytes_changed,
+            (unsigned long)d->batches, (unsigned long)d->g3d_draws, (unsigned long)d->triangles,
            (unsigned long)d->state_skips, (unsigned long)d->join_groups,
            (unsigned long)d->joined_groups, (unsigned long)d->joined_batches,
            (unsigned long)d->join_declined, (unsigned long)d->tex_uploads,

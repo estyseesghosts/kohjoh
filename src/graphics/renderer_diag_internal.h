@@ -39,6 +39,8 @@ typedef struct renderer_diag {
     uint64_t wide_key_ticks;
 
     uint32_t atlas_lookups, atlas_conversions, atlas_evictions, atlas_full;
+    uint32_t pal_checks, pal_bumps, pal_indices_changed;
+    uint32_t conv_pal_only, conv_bytes_changed;
     uint32_t batches, g3d_draws, triangles, state_skips;
     uint32_t join_groups, joined_groups, joined_batches, join_declined;
     uint32_t tex_uploads, tex_bytes_compared, tex_cache_full;
