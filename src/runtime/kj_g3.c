@@ -513,6 +513,14 @@ typedef struct frame_buf {
     uint8_t vert_alpha[KJ_G3_MAX_VERTS];
 } frame_buf;
 
+/* The vertex ABI stores matrix ids and frame-local indices in uint16_t, and
+ * the index-capacity checks add small constants to a u32 count. Prove those
+ * narrowing/saturation assumptions at compile time rather than relying on a
+ * comment next to each cast. */
+_Static_assert(KJ_G3_MAX_VERTS <= 65536u, "frame indices must fit in uint16_t");
+_Static_assert(KJ_G3_MAX_MATRICES <= 65536u, "matrix ids must fit in uint16_t");
+_Static_assert(KJ_G3_MAX_INDICES <= UINT32_MAX - 3u, "index bound check must not wrap");
+
 static frame_buf s_buf[2];
 /* One-way lifetime gate: the DS geometry state is a live engine, not a
  * reusable object. Initialisation is valid once per process; a second call
@@ -768,17 +776,21 @@ static void normal_color(uint32_t value) {
     update_color_rgba();
 }
 
+/* Exact CPU lighting for a context overflow, without dropping geometry. */
+static bool lighting_context_overflow(void) {
+    resolve_color();
+    s_color_gpu = false;
+    update_color_rgba();
+    return false;
+}
+
 static bool current_lighting(void) {
     frame_buf *fb = build();
     if (s_current_light_gen == s_latched_light_gen && fb->frame.lighting_count != 0) {
         return true;
     }
     if (fb->frame.lighting_count >= KJ_G3_MAX_LIGHTING) {
-        /* Exact CPU lighting for a context overflow, without dropping geometry. */
-        resolve_color();
-        s_color_gpu = false;
-        update_color_rgba();
-        return false;
+        return lighting_context_overflow();
     }
     s_current_light_id = (uint16_t)fb->frame.lighting_count++;
     fb->lighting[s_current_light_id] = s_latched_light;
@@ -938,6 +950,13 @@ static bool local_vertex(uint32_t v, uint32_t *out) {
     return true;
 }
 
+/* Cold drop bookkeeping shared by the triangle and vertex submission paths.
+ * Keeping it out of line leaves the capacity checks in the callers, where
+ * their return contracts are visible, without adding a call on the fast path. */
+static void note_vertex_drop(frame_buf *fb) {
+    ++fb->frame.dropped_verts;
+}
+
 /* Emit one triangle of frame vertices (a, b, c), batching by material. */
 static void emit_triangle(uint32_t a, uint32_t b, uint32_t c) {
     frame_buf *fb = build();
@@ -950,7 +969,7 @@ static void emit_triangle(uint32_t a, uint32_t b, uint32_t c) {
         return;
     }
     if (fb->frame.index_count + 3 > KJ_G3_MAX_INDICES) {
-        ++fb->frame.dropped_verts;
+        note_vertex_drop(fb);
         return;
     }
     if (s_batch_ok && a >= s_batch_first_vert && b >= s_batch_first_vert &&
@@ -979,7 +998,7 @@ static void emit_triangle(uint32_t a, uint32_t b, uint32_t c) {
         /* Palette or storage full: start a new batch and try once more. */
         close_batch();
     }
-    ++fb->frame.dropped_verts;
+    note_vertex_drop(fb);
 }
 
 static void submit_vertex(void) {
@@ -990,7 +1009,7 @@ static void submit_vertex(void) {
         return;
     }
     if (fb->frame.vert_count >= KJ_G3_MAX_VERTS || !current_gmtx(&gid)) {
-        ++fb->frame.dropped_verts;
+        note_vertex_drop(fb);
         return;
     }
     if ((s_tex_param >> 30) == 3) {
@@ -1008,7 +1027,7 @@ static void submit_vertex(void) {
         }
         slot = cached_slot(gid);
         if (slot < 0) {
-            ++fb->frame.dropped_verts;
+            note_vertex_drop(fb);
             return;
         }
     }
@@ -2005,7 +2024,6 @@ void kj_g3_shutdown(void) {
     }
 }
 static dl_rec s_rec;
-static uint32_t s_dl_bytes;
 static uint32_t s_dl_hits, s_dl_misses, s_dl_uncacheable;
 #ifndef HGSS_PROFILE_OFF
 static uint32_t s_dl_plan_calls, s_dl_plan_words;
@@ -2015,6 +2033,15 @@ static uint32_t s_dl_plan_calls, s_dl_plan_words;
 static uint32_t s_dl_cov[DLC_COUNT];
 static uint32_t
     s_dl_why[6]; /* batch-in-block, shared-verts, straddle/drops, lit+matrix, swap, open-prim */
+
+/* Mark the recording uncacheable and attribute the reason. The counters are
+ * profile-only; the bad flag is always set. */
+static void note_block_reject(unsigned reason) {
+    s_rec.bad = true;
+#ifndef HGSS_PROFILE_OFF
+    ++s_dl_why[reason];
+#endif
+}
 
 /* Close the vertex block in progress (if it produced anything). */
 static void rec_close_block(void) {
@@ -2028,17 +2055,11 @@ static void rec_close_block(void) {
     if (opened > 1u ||
         (opened == 1u && fb->batches[fb->frame.batch_count - 1].first_index != s_rec.block_i0) ||
         s_rec.nevents >= DL_MAX_EVENTS || s_rec.nblocks >= DL_MAX_EVENTS) {
-        s_rec.bad = true; /* batches changed inside the block, or too many events */
-#ifndef HGSS_PROFILE_OFF
-        ++s_dl_why[0];
-#endif
+        note_block_reject(0); /* batches changed inside the block, or too many events */
     }
     for (uint32_t i = s_rec.block_i0; i < i1 && !s_rec.bad; ++i) {
         if (fb->indices[i] < s_rec.block_v0) {
-            s_rec.bad = true; /* shares vertices with an earlier block */
-#ifndef HGSS_PROFILE_OFF
-            ++s_dl_why[1];
-#endif
+            note_block_reject(1); /* shares vertices with an earlier block */
         }
     }
     if (!s_rec.bad) {
@@ -2088,10 +2109,7 @@ static void rec_command(unsigned op, const uint32_t *p) {
         return;
     }
     if (op == 0x50) {
-        s_rec.bad = true;
-#ifndef HGSS_PROFILE_OFF
-        ++s_dl_why[4];
-#endif
+        note_block_reject(4);
     }
     if (op >= 0x10 && op <= 0x1C) {
         s_rec.has_matrix = true;
@@ -3793,12 +3811,15 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
         dl_compile_commands(e);
         return;
     }
-    const uint32_t nv = fb->frame.vert_count - s_rec.v0, ni = fb->frame.index_count - s_rec.i0;
+    /* Establish the underflow and multiplication bounds before computing the
+     * differences: a wrapped value must never feed a reserve size. */
     if (fb->frame.vert_count < s_rec.v0 || fb->frame.index_count < s_rec.i0 ||
-        nv > UINT32_MAX / (uint32_t)sizeof(kj_g3_vertex) || ni > UINT32_MAX / 2u) {
+        fb->frame.vert_count - s_rec.v0 > UINT32_MAX / (uint32_t)sizeof(kj_g3_vertex) ||
+        fb->frame.index_count - s_rec.i0 > UINT32_MAX / 2u) {
         dl_flush_all();
         return;
     }
+    const uint32_t nv = fb->frame.vert_count - s_rec.v0, ni = fb->frame.index_count - s_rec.i0;
     if (!dl_reserve((void **)&e->events, &e->cap_events, s_rec.nevents + 1u, 4u) ||
         !dl_reserve((void **)&e->blocks, &e->cap_blocks, s_rec.nblocks + 1u,
                     (uint32_t)sizeof(dl_block)) ||
@@ -3842,12 +3863,8 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     e->texgen = texgen;
     dl_capture_exit(&e->exit, s_rec.v0);
     if (e->exit.in_begin) {
-        /* open primitive at the end: express its vertices relative to the
-         * last block so replay can rebase them */
-        uint32_t last_rel = 0;
-        for (uint32_t b = 0; b < e->nblocks; ++b) {
-            last_rel = e->blocks[b].first_vert;
-        }
+        /* An open primitive whose vertices cannot be rebased is unrecordable;
+         * replay's own last_block_rel handles the valid case. */
         if (!e->exit.prim_valid) {
 #ifndef HGSS_PROFILE_OFF
             ++s_dl_why[5];
@@ -3865,7 +3882,6 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             e->never = true;
             return;
         }
-        (void)last_rel;
     }
     e->recorded = true;
 }
@@ -3973,7 +3989,6 @@ void kj_g3_diag_reset(void) {
 #endif
     memset(s_dl_cov, 0, sizeof(s_dl_cov));
     memset(s_dl_why, 0, sizeof(s_dl_why));
-    (void)s_dl_bytes;
     s_dl_hits = s_dl_misses = s_dl_uncacheable = 0;
     kj_g3_dl_store_reset_flushes();
 }
