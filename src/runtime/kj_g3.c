@@ -514,6 +514,10 @@ typedef struct frame_buf {
 } frame_buf;
 
 static frame_buf s_buf[2];
+/* One-way lifetime gate: the DS geometry state is a live engine, not a
+ * reusable object. Initialisation is valid once per process; a second call
+ * after shutdown is refused rather than silently reusing stale live state. */
+static bool s_lifecycle_used;
 static int s_build;         /* index of the frame being built */
 static bool s_have_display; /* a swap has happened */
 static bool s_capture_requested = true;
@@ -563,6 +567,11 @@ static void resolve_color(void) {
 }
 
 void kj_g3_init(const kj_g3_storage *storage) {
+    if (s_lifecycle_used) {
+        NitroPort_Log("[g3] init after shutdown is unsupported; state left invalid");
+        return;
+    }
+    s_lifecycle_used = true;
     for (int i = 0; i < 2; ++i) {
         s_buf[i].verts = storage->verts[i];
         s_buf[i].indices = storage->indices[i];
