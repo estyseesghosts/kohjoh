@@ -354,6 +354,11 @@ static void renderer_diag_collect(renderer_diag *out, const present_frame *f) {
     out->atlas_conversions = a.conversions;
     out->atlas_evictions = a.evictions;
     out->atlas_full = a.full;
+    out->pal_checks = a.pal_checks;
+    out->pal_bumps = a.pal_bumps;
+    out->pal_indices_changed = a.pal_indices_changed;
+    out->conv_pal_only = a.conv_pal_only;
+    out->conv_bytes_changed = a.conv_bytes_changed;
     out->batches = d.batches;
     out->g3d_draws = d.draws;
     out->triangles = d.triangles;

@@ -61,7 +61,42 @@ static uint64_t s_coarse_layout;
 static uint32_t s_dl_layout_checks, s_dl_layout_steps;
 static uint32_t s_dl_layout_generic, s_dl_layout_rebuilds;
 static uint32_t s_dl_key_logs;
+#ifdef KJ_G3_REPLAY_DIAG
+enum {
+    REPLAY_STAGE_STATE,
+    REPLAY_STAGE_VIS,
+    REPLAY_STAGE_PALETTE,
+    REPLAY_STAGE_TAIL,
+    REPLAY_STAGE_COUNT
+};
+static uint64_t s_replay_state_ticks, s_replay_vis_ticks;
+static uint64_t s_replay_palette_ticks, s_replay_tail_ticks;
+static uint32_t s_replay_stage_sel, s_replay_stage_samples[REPLAY_STAGE_COUNT];
+static uint32_t s_replay_calls, s_replay_execs;
+/* Tick reads are expensive on ARM11. Time one rotating stage per sampled
+ * FIFO call so the total probe cost stays small relative to replay. */
+#define replay_timed(stage, counter, call)                                    \
+    do {                                                                      \
+        const bool sampled = s_coarse_sample;                                 \
+        const bool timed = sampled && s_replay_stage_sel == (stage);          \
+        const u64 t = timed ? svcGetSystemTick() : 0;                         \
+        (call);                                                               \
+        if (sampled) {                                                        \
+            ++s_replay_execs;                                                 \
+        }                                                                     \
+        if (timed) {                                                          \
+            (counter) += svcGetSystemTick() - t;                              \
+        }                                                                     \
+    } while (0)
 #endif
+#endif
+#ifndef KJ_G3_REPLAY_DIAG
+#define replay_timed(stage, counter, call) do { (call); } while (0)
+#endif
+#define replay_exec(op, p) \
+    replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p))
+#define replay_apply(st) \
+    replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, dl_state_apply(st))
 
 /* ------------------------------------------------------------- matrices */
 
@@ -2613,6 +2648,11 @@ static void dl_profile_top(dl_profile *out, uint32_t *count) {
 static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_first_out) {
     frame_buf *fb = &s_buf[s_build];
     uint32_t gid;
+#ifdef KJ_G3_REPLAY_DIAG
+    const bool palette_timed =
+        s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_PALETTE;
+    const u64 palette_start = palette_timed ? svcGetSystemTick() : 0;
+#endif
 
     if (!current_gmtx(&gid)) {
         return false;
@@ -2631,6 +2671,11 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
             return false;
         }
     }
+#ifdef KJ_G3_REPLAY_DIAG
+    if (palette_timed) {
+        s_replay_palette_ticks += svcGetSystemTick() - palette_start;
+    }
+#endif
 #ifndef HGSS_PROFILE_OFF
     const u64 copy_start = s_coarse_sample ? svcGetSystemTick() : 0;
 #endif
@@ -2753,6 +2798,20 @@ static int box_visibility(const int16_t lo[3], const int16_t hi[3]) {
     }
     return inside ? 1 : 0;
 }
+
+#if defined(KJ_G3_REPLAY_DIAG) && defined(KJ_G3_CULL)
+static int replay_visibility(const int16_t lo[3], const int16_t hi[3]) {
+    const bool timed = s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_VIS;
+    const u64 t = timed ? svcGetSystemTick() : 0;
+    const int vis = box_visibility(lo, hi);
+    if (timed) {
+        s_replay_vis_ticks += svcGetSystemTick() - t;
+    }
+    return vis;
+}
+#elif defined(KJ_G3_CULL)
+#define replay_visibility box_visibility
+#endif
 #endif
 
 static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
@@ -2764,7 +2823,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
      * skips every block, wholly inside tests none. */
     int list_vis = 1;
     if (s_capture_scene && e->nblocks != 0) {
-        list_vis = e->fixed_clip ? box_visibility(e->lo, e->hi) : 0;
+        list_vis = e->fixed_clip ? replay_visibility(e->lo, e->hi) : 0;
     }
 #endif
 
@@ -2778,7 +2837,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
              * block's vertices: that block always appends. Discarded
              * scenes keep their uncull counts (nothing is drawn). */
             if (list_vis != 1 && !(e->exit.in_begin && (ev & ~DL_EV_BLOCK) + 1u == e->nblocks) &&
-                (list_vis < 0 || box_visibility(b->lo, b->hi) < 0)) {
+                (list_vis < 0 || replay_visibility(b->lo, b->hi) < 0)) {
 #ifndef HGSS_PROFILE_OFF
                 ++s_cull_blocks;
                 s_cull_verts += b->nverts;
@@ -2795,7 +2854,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
             last_block_rel = b->first_vert;
         } else {
             const uint32_t off = ev & 0xFFFFFu;
-            execute(ev >> 20, words + off);
+            replay_exec(ev >> 20, words + off);
         }
     }
     if ((e->reads[0] & DL_HAS_VERTEX_DATA) == 0) {
@@ -2804,6 +2863,10 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
          * tests and primitive state, rather than a previous entry's exit. */
         return;
     }
+#ifdef KJ_G3_REPLAY_DIAG
+    const bool tail_timed = s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_TAIL;
+    const u64 tail_start = tail_timed ? svcGetSystemTick() : 0;
+#endif
     s_color_gpu = s_color_pending = false;
     s_color = e->exit.color;
     memcpy(s_coord, e->exit.coord, sizeof(s_coord));
@@ -2820,6 +2883,11 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
         s_prim_verts[i] = e->exit.prim_rel[i] - last_block_rel + last_block_v0;
     }
     update_color_rgba();
+#ifdef KJ_G3_REPLAY_DIAG
+    if (tail_timed) {
+        s_replay_tail_ticks += svcGetSystemTick() - tail_start;
+    }
+#endif
 }
 
 static void dl_replay(dl_entry *e, const uint32_t *words) {
@@ -2830,6 +2898,9 @@ static void dl_replay(dl_entry *e, const uint32_t *words) {
 #ifndef HGSS_PROFILE_OFF
     if (s_coarse_sample) {
         s_coarse_replay += svcGetSystemTick() - t;
+#ifdef KJ_G3_REPLAY_DIAG
+        ++s_replay_calls;
+#endif
     }
 #endif
 }
@@ -3103,11 +3174,11 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
     if (hit) {
 #ifdef KJ_DL_VERIFY
         for (; k < e->nevents && (e->events[k] & 0xFFFFFu) <= st->split; ++k) {
-            execute(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
+            replay_exec(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
         }
         dl_state_verify(st, words);
 #else
-        dl_state_apply(st);
+        replay_apply(st);
         k = st->first_tail;
 #endif
     } else {
@@ -3118,7 +3189,7 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
             st = e->snap = dl_alloc(sizeof(dl_state));
         }
         for (; k < e->nevents && (e->events[k] & 0xFFFFFu) <= split; ++k) {
-            execute(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
+            replay_exec(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
         }
         if (st != NULL) {
             st->mask = 0;
@@ -3131,11 +3202,14 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
         }
     }
     for (; k < e->nevents; ++k) {
-        execute(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
+        replay_exec(e->events[k] >> 20, words + (e->events[k] & 0xFFFFFu));
     }
 #ifndef HGSS_PROFILE_OFF
     if (s_coarse_sample) {
         s_coarse_replay += svcGetSystemTick() - t;
+#ifdef KJ_G3_REPLAY_DIAG
+        ++s_replay_calls;
+#endif
     }
 #endif
 }
@@ -3904,6 +3978,10 @@ void NitroPort_GxFifoWords(const uint32_t *words, size_t count) {
         s_coarse_sample = (s_coarse_seq & 63u) == 0;
         if (s_coarse_sample) {
             ++s_coarse_n;
+#ifdef KJ_G3_REPLAY_DIAG
+            s_replay_stage_sel = (uint32_t)((s_coarse_seq >> 6) % REPLAY_STAGE_COUNT);
+            ++s_replay_stage_samples[s_replay_stage_sel];
+#endif
             s_sample_normals = s_sample_shade_misses = 0;
             s_sample_reject = s_sample_rechecks = 0;
             s_sample_copy_bytes = 0;
@@ -3946,6 +4024,16 @@ void kj_g3_diag_capture(kj_g3_diag *out) {
     out->sample_replay = s_coarse_replay;
     out->sample_copy = s_coarse_copy;
     out->sample_layout = s_coarse_layout;
+#ifdef KJ_G3_REPLAY_DIAG
+    out->sample_state_ticks = s_replay_state_ticks;
+    out->sample_vis_ticks = s_replay_vis_ticks;
+    out->sample_palette_ticks = s_replay_palette_ticks;
+    out->sample_tail_ticks = s_replay_tail_ticks;
+    memcpy(out->sample_stage_counts, s_replay_stage_samples,
+           sizeof(out->sample_stage_counts));
+    out->sample_replay_calls = s_replay_calls;
+    out->sample_replay_execs = s_replay_execs;
+#endif
     dl_profile_top(out->profile_top, &out->profile_top_count);
     out->profile_overflow = s_dl_profile_overflow;
     out->profile_omitted_ticks = s_dl_profile_omitted_ticks;
@@ -3977,6 +4065,12 @@ void kj_g3_diag_reset(void) {
 #ifndef HGSS_PROFILE_OFF
     s_coarse_n = 0;
     s_coarse_total = s_coarse_decode = s_coarse_replay = s_coarse_copy = s_coarse_layout = 0;
+#ifdef KJ_G3_REPLAY_DIAG
+    s_replay_state_ticks = s_replay_vis_ticks = 0;
+    s_replay_palette_ticks = s_replay_tail_ticks = 0;
+    memset(s_replay_stage_samples, 0, sizeof(s_replay_stage_samples));
+    s_replay_calls = s_replay_execs = 0;
+#endif
     memset(s_dl_profile, 0, sizeof(s_dl_profile));
     s_dl_profile_overflow = 0;
     s_dl_profile_omitted_ticks = 0;

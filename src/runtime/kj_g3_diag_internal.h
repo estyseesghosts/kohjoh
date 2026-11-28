@@ -70,6 +70,11 @@ typedef struct kj_g3_diag {
     uint32_t dl_hits, dl_misses, dl_uncacheable, dl_bytes, flushes;
     uint32_t sample_n;
     uint64_t sample_total, sample_decode, sample_replay, sample_copy, sample_layout;
+    /* Populated only when KJ_G3_REPLAY_DIAG is compiled in. */
+    uint64_t sample_state_ticks, sample_vis_ticks;
+    uint64_t sample_palette_ticks, sample_tail_ticks;
+    uint32_t sample_stage_counts[4];
+    uint32_t sample_replay_calls, sample_replay_execs;
     dl_profile profile_top[KJ_G3_DIAG_TOP];
     uint32_t profile_top_count, profile_overflow;
     uint64_t profile_omitted_ticks;

@@ -11,9 +11,12 @@
  * palette index 0 (transparent).
  *
  * Correctness by construction: a slot is reused only if its source tile's
- * bytes are byte-identical to the copy taken at conversion AND its palette's
- * version is unchanged. Palette versions come from comparing each palette
- * against a shadow copy once per frame on first use. No write tracking or
+ * bytes are byte-identical to the copy taken at conversion AND no palette
+ * colour it uses changed since. Palettes are compared against a shadow copy
+ * once per frame on first use. Each bump records the changed indices; a slot
+ * one version behind tests that mask against its own used-index mask with
+ * eight word ANDs. A slot further behind always reconverts, so the fast test
+ * can skip work but can never keep stale texels. No write tracking or
  * hashing of live memory is involved, so a VRAM write the renderer did not
  * see cannot produce a stale tile.
  */
@@ -28,6 +31,10 @@ typedef struct kj_palette {
     uint16_t count;          /* 16 or 256 */
     uint16_t converted[256]; /* RGBA5551 of the current version */
     uint16_t shadow[256];    /* the colours of the current version */
+    /* Indices whose colour changed at the last version bump. A slot only
+     * one version behind can test this mask against its own used indices
+     * instead of reconverting. Index 0 is transparent and never recorded. */
+    uint32_t last_changed[8];
     uint32_t version;
     uint32_t checked_frame;
 } kj_palette;
@@ -78,6 +85,8 @@ static inline void kj_atlas_slot_uv(uint16_t slot, int16_t *u0, int16_t *v0, int
 
 typedef struct kj_atlas_stats {
     uint32_t lookups, conversions, evictions, full;
+    uint32_t pal_checks, pal_bumps, pal_indices_changed;
+    uint32_t conv_pal_only, conv_bytes_changed;
 } kj_atlas_stats;
 
 void kj_atlas_take_stats(kj_atlas_stats *out);
