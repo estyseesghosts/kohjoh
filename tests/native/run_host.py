@@ -134,7 +134,7 @@ def main():
 
     for script in ("test_textures.py", "test_wideart.py", "test_blend_order.py",
                    "test_wrapped_map.py", "test_g2d_retained.py", "test_g3_diag.py",
-                   "test_g3_lifecycle.py",
+                   "test_g3_lifecycle.py", "test_renderer_diag.py",
                    "test_save_backend.py", "test_save_import.py",
                    "test_touch_tp.py", "visibility_test.py", "pica_lighting_test.py",
                    "test_script_input.py", "test_hotpath_gate.py"):

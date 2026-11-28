@@ -14,6 +14,7 @@
  */
 
 #include "graphics/renderer.h"
+#include "graphics/renderer_diag_internal.h"
 
 #include "app/app.h"
 #include "app/config.h"
@@ -283,155 +284,174 @@ static void renderer_record_submission(const present_frame *f) {
  * runs after the frame is submitted and reports the window that just closed.
  * It is a separate helper because it has no effect on rendering; keep the
  * order inside it identical to the pre-cleanup code. */
+#ifndef HGSS_PROFILE_OFF
+/* Collect one 600-picture window into a plain snapshot. The module take_*
+ * helpers keep their established capture-and-reset contract; renderer-local
+ * counters are copied here and cleared once by renderer_diag_reset_window().
+ * The completed-queue drawing time is read here, before the reset, so it
+ * remains attributed to the previously submitted frame. */
+static void renderer_diag_collect(renderer_diag *out, const present_frame *f) {
+    memset(out, 0, sizeof(*out));
+    out->frame_first = s_frames - 599u;
+    out->frame_last = s_frames;
+    out->window_first_game = s_window_first_game;
+    out->game_frame = f->game_frame;
+    out->scene = s_queue_scene;
+    out->same_scene = s_same_scene;
+    out->empty_submissions = s_empty_submissions;
+    out->completed_game = s_completed_game;
+    out->completed_scene = s_completed_scene;
+
+    kj_g2d_stats g;
+    kj_g3d_stats d;
+    kj_atlas_stats a;
+    kj_g2d_take_stats(&g);
+    kj_g3d_take_stats(&d);
+    kj_atlas_take_stats(&a);
+    out->screens_skipped = g.skipped_screens;
+    out->layers_reused = g.reused_layers;
+    out->layers_rebuilt = g.rebuilt_layers;
+    out->bg_quads = g.bg_quads;
+    out->obj_quads = g.obj_quads;
+    out->draws = g.draws;
+    out->spans = g.spans;
+    out->unsupported = g.unsupported_modes;
+    out->dropped_quads = g.dropped_quads;
+    out->char_bytes_compared = g.char_bytes_compared;
+    out->layout_segments = g.layout_segments;
+    out->wide_windows = g.wide_windows;
+    memcpy(out->wide_key_calls, g.wide_key_calls, sizeof(out->wide_key_calls));
+    out->wide_key_map_bytes = g.wide_key_map_bytes;
+    out->wide_key_char_bytes = g.wide_key_char_bytes;
+    out->wide_key_pal_bytes = g.wide_key_pal_bytes;
+    out->wide_key_ticks = g.wide_key_ticks;
+
+    kj_ds_profile dp;
+    kj_ds_take_profile(&dp);
+    /* One H-blank walk runs per game frame, so walks is the denominator even
+     * when pictures were skipped. */
+    out->game_frames = dp.hblank_walks != 0u ? dp.hblank_walks : 600u;
+    out->us = 1000000.0 / SYSCLOCK_ARM11 / (double)out->game_frames;
+    out->g3_fifo_calls = dp.g3_fifo_calls;
+    out->g3_fifo_words = dp.g3_fifo_words;
+    out->g3_direct_words = dp.g3_direct_words;
+    out->g3_commands = dp.g3_commands;
+    out->timer_sync_calls = dp.timer_sync_calls;
+    out->timer_sync_ticks = dp.timer_sync_ticks;
+    out->sound_pump_us = dp.sound_pump_ticks * out->us;
+    out->hblank_us = dp.hblank_ticks * out->us;
+    out->dl_hits = dp.dl_hits;
+    out->dl_misses = dp.dl_misses;
+    out->dl_uncacheable = dp.dl_uncacheable;
+    out->dl_bytes = dp.dl_bytes;
+    memcpy(out->probe_ticks, dp.probe_ticks, sizeof(out->probe_ticks));
+    memcpy(out->probe_calls, dp.probe_calls, sizeof(out->probe_calls));
+
+    out->skipped_presents = s_skipped_presents;
+    kj_pacing_stats(&out->late, &out->resyncs);
+
+    out->atlas_lookups = a.lookups;
+    out->atlas_conversions = a.conversions;
+    out->atlas_evictions = a.evictions;
+    out->atlas_full = a.full;
+    out->batches = d.batches;
+    out->g3d_draws = d.draws;
+    out->triangles = d.triangles;
+    out->state_skips = d.state_skips;
+    out->join_groups = d.join_groups;
+    out->joined_groups = d.joined_groups;
+    out->joined_batches = d.joined_batches;
+    out->join_declined = d.join_declined;
+    out->tex_uploads = d.tex_uploads;
+    out->tex_bytes_compared = d.tex_bytes_compared;
+    out->tex_cache_full = d.tex_cache_full;
+    out->g3d_unsupported = d.unsupported;
+    out->box_tests = d.box_tests;
+    out->box_culled = d.box_culled;
+    out->box_culled_far = d.box_culled_far;
+    out->window_passes = d.window_passes;
+    out->palette_bytes_compared = d.palette_bytes_compared;
+    out->palette_bytes_copied = d.palette_bytes_copied;
+    out->palette_generation_bumps = d.palette_generation_bumps;
+    out->format5_entries = d.format5_entries;
+
+    {
+        GSPGPU_PerfLog now;
+        unsigned long p3d = 0, ppf = 0, psc = 0;
+
+        const uint64_t perf_tick = svcGetSystemTick();
+        const uint64_t wall_us = (perf_tick - s_perflog_tick) * 1000000u / SYSCLOCK_ARM11;
+        bool valid = false;
+        if (s_perflog_on && R_SUCCEEDED(GSPGPU_GetPerfLog(&now))) {
+            valid = s_perflog_valid;
+            /* Differences of the running totals (unsigned, so a wrap
+             * still subtracts correctly), per picture. */
+            p3d = (now.entries[GSPGPU_EVENT_P3D].totalDurationUs -
+                   s_perflog_prev.entries[GSPGPU_EVENT_P3D].totalDurationUs) /
+                  600u;
+            ppf = (now.entries[GSPGPU_EVENT_PPF].totalDurationUs -
+                   s_perflog_prev.entries[GSPGPU_EVENT_PPF].totalDurationUs) /
+                  600u;
+            psc = (now.entries[GSPGPU_EVENT_PSC0].totalDurationUs -
+                   s_perflog_prev.entries[GSPGPU_EVENT_PSC0].totalDurationUs +
+                   now.entries[GSPGPU_EVENT_PSC1].totalDurationUs -
+                   s_perflog_prev.entries[GSPGPU_EVENT_PSC1].totalDurationUs) /
+                  600u;
+            /* Each operation engine is serial. Its total cannot exceed
+             * the wall interval (PSC is the sum of two fill engines).
+             * Reject counter resets/torn reads instead of presenting a
+             * nearly-2^32 unsigned difference as GPU work. */
+            if (p3d > wall_us / 600u + 1u || ppf > wall_us / 600u + 1u ||
+                psc > 2u * (wall_us / 600u + 1u)) {
+                valid = false;
+            }
+            s_perflog_tick = perf_tick;
+            s_perflog_prev = now;
+            s_perflog_valid = true;
+        } else {
+            s_perflog_valid = false;
+        }
+        /* Discard the first window: GSP start timestamps survive enable,
+         * and the first observed P3D total was nonsensical on O3DS log 3.
+         * A failed read also requires a fresh baseline. */
+        if (!valid) {
+            p3d = ppf = psc = 0;
+        }
+        out->p3d = p3d;
+        out->ppf = ppf;
+        out->psc = psc;
+        out->perflog_valid = valid;
+    }
+
+    out->completed_queues = s_completed_queues;
+    out->draw_ms_sum = s_draw_ms_sum;
+    out->draw_ms_max = s_draw_ms_max;
+    out->cmdbuf_use = s_cmdbuf_max * 100.0f;
+}
+
+/* Clear the renderer-local counters exactly once, after they were copied. */
+static void renderer_diag_reset_window(void) {
+    s_same_scene = 0;
+    s_empty_submissions = 0;
+    s_skipped_presents = 0;
+    s_draw_ms_sum = 0.0f;
+    s_draw_ms_max = 0.0f;
+    s_cmdbuf_max = 0.0f;
+    s_completed_queues = 0;
+}
+#endif /* HGSS_PROFILE_OFF */
+
+/* The 600-submission report runs after the frame is submitted and reports the
+ * window that just closed. It is formatting only; phase ordering is owned by
+ * kj_ctr_publish_frame and is unchanged. */
 static void renderer_report_window(const present_frame *f) {
     (void)f;
 #ifndef HGSS_PROFILE_OFF
     if (s_frames % 600u == 0u) {
-        kj_log("[scene] submissions %lu-%lu game %lu-%lu latest scene %lu; same scene %lu; "
-               "empty submissions %lu; GPU queue complete game %lu scene %lu; "
-               "LCD presentation unobserved (submission intervals are a proxy)",
-               (unsigned long)(s_frames - 599u), (unsigned long)s_frames,
-               (unsigned long)s_window_first_game, (unsigned long)f->game_frame,
-               (unsigned long)s_queue_scene, (unsigned long)s_same_scene,
-               (unsigned long)s_empty_submissions, (unsigned long)s_completed_game,
-               (unsigned long)s_completed_scene);
-        s_same_scene = s_empty_submissions = 0;
-        kj_g2d_stats g;
-        kj_g3d_stats d;
-        kj_atlas_stats a;
-        kj_g2d_take_stats(&g);
-        kj_g3d_take_stats(&d);
-        kj_atlas_take_stats(&a);
-        kj_log("[gpu] 600 frames: 2D screens skipped %lu, layers reused %lu rebuilt %lu, "
-               "bg quads %lu obj quads %lu draws %lu spans %lu unsupported %lu dropped %lu, "
-               "char KiB compared %lu, layout segments %lu, wide window sides %lu",
-               (unsigned long)g.skipped_screens, (unsigned long)g.reused_layers,
-               (unsigned long)g.rebuilt_layers, (unsigned long)g.bg_quads,
-               (unsigned long)g.obj_quads, (unsigned long)g.draws, (unsigned long)g.spans,
-               (unsigned long)g.unsupported_modes, (unsigned long)g.dropped_quads,
-               (unsigned long)(g.char_bytes_compared / 1024u), (unsigned long)g.layout_segments,
-               (unsigned long)g.wide_windows);
-        kj_ds_profile dp;
-        kj_ds_take_profile(&dp);
-        /* Per game frame: one H-blank walk runs per game frame, so walks is
-         * the game-frame denominator even when pictures were skipped. */
-        const uint32_t gf = dp.hblank_walks != 0u ? dp.hblank_walks : 600u;
-        const double us = 1000000.0 / SYSCLOCK_ARM11 / (double)gf;
-        kj_log("[ds] per game frame (%lu game frames / 600 pictures): g3 fifo calls %lu "
-               "(%lu fifo words, %lu direct words, %lu cmds), timer sync %.0f us (%llu calls), "
-               "sound pump %.0f us, hblank %.0f us",
-               (unsigned long)gf, (unsigned long)(dp.g3_fifo_calls / gf),
-               (unsigned long)(dp.g3_fifo_words / gf), (unsigned long)(dp.g3_direct_words / gf),
-               (unsigned long)(dp.g3_commands / gf), dp.timer_sync_ticks * us,
-               (unsigned long long)(dp.timer_sync_calls / gf), dp.sound_pump_ticks * us,
-               dp.hblank_ticks * us);
-        kj_log("[ds] display lists: %lu replayed, %lu decoded, %lu uncacheable, %lu KiB retained",
-               (unsigned long)dp.dl_hits, (unsigned long)dp.dl_misses,
-               (unsigned long)dp.dl_uncacheable, (unsigned long)(dp.dl_bytes / 1024u));
-        {
-            /* Game-side probes (issue #11): per game frame, microseconds.
-             * Slots are siblings of slot 0, so slot 0 minus the children is
-             * the unattributed remainder. A window of zeros is not evidence
-             * that nothing ran; check probe_calls and the scene content. */
-            char line[160];
-            int n = snprintf(line, sizeof(line), "[probe] per game frame:");
-            /* A full line truncates here rather than overflowing: diagnostics
-             * must never corrupt the stack. */
-            for (unsigned i = 0; i < KJ_PROBE_SLOTS && n > 0 && n < (int)sizeof(line); ++i) {
-                n += snprintf(line + n, sizeof(line) - (size_t)n, " %u: %.0f/%luus", i,
-                              dp.probe_ticks[i] * us, (unsigned long)(dp.probe_calls[i] / gf));
-            }
-            kj_log("%s", line);
-        }
-        uint32_t late, resyncs;
-        kj_pacing_stats(&late, &resyncs);
-        kj_log("[pace] 600 frames: late V-blanks %lu, resyncs %lu, presents skipped %lu",
-               (unsigned long)late, (unsigned long)resyncs, (unsigned long)s_skipped_presents);
-        s_skipped_presents = 0;
-        kj_log("[gpu] 600 frames: atlas lookups %lu conversions %lu evictions %lu full %lu; "
-               "3D batches %lu draws %lu tris %lu state skips %lu "
-               "join groups %lu joined %lu (batches %lu) declined %lu "
-               "tex uploads %lu tex bytes compared %lu "
-               "tex full %lu unsupported %lu; box tests %lu culled %lu (far only %lu) window "
-               "passes %lu pal compare KiB %lu pal copy KiB %lu pal generation bumps %lu "
-               "format5 entries %lu",
-               (unsigned long)a.lookups, (unsigned long)a.conversions, (unsigned long)a.evictions,
-               (unsigned long)a.full, (unsigned long)d.batches, (unsigned long)d.draws,
-               (unsigned long)d.triangles, (unsigned long)d.state_skips,
-               (unsigned long)d.join_groups, (unsigned long)d.joined_groups,
-               (unsigned long)d.joined_batches, (unsigned long)d.join_declined,
-               (unsigned long)d.tex_uploads, (unsigned long)d.tex_bytes_compared,
-               (unsigned long)d.tex_cache_full, (unsigned long)d.unsupported,
-               (unsigned long)d.box_tests, (unsigned long)d.box_culled,
-               (unsigned long)d.box_culled_far, (unsigned long)d.window_passes,
-               (unsigned long)(d.palette_bytes_compared / 1024u),
-               (unsigned long)(d.palette_bytes_copied / 1024u),
-               (unsigned long)d.palette_generation_bumps, (unsigned long)d.format5_entries);
-        /* Profile-only: this is the cost of computing wide-art keys on the
-         * retained-layer rebuild path, not game or render work. */
-        kj_log("[wide] 600 pictures: art key calls A %lu/%lu/%lu/%lu B %lu/%lu/%lu/%lu; "
-               "input KiB map %lu char %lu pal %lu; key time %.0f us "
-               "(retained reuse skips the key)",
-               (unsigned long)g.wide_key_calls[0][0], (unsigned long)g.wide_key_calls[0][1],
-               (unsigned long)g.wide_key_calls[0][2], (unsigned long)g.wide_key_calls[0][3],
-               (unsigned long)g.wide_key_calls[1][0], (unsigned long)g.wide_key_calls[1][1],
-               (unsigned long)g.wide_key_calls[1][2], (unsigned long)g.wide_key_calls[1][3],
-               (unsigned long)(g.wide_key_map_bytes / 1024u),
-               (unsigned long)(g.wide_key_char_bytes / 1024u),
-               (unsigned long)(g.wide_key_pal_bytes / 1024u), (double)g.wide_key_ticks * us);
-        {
-            GSPGPU_PerfLog now;
-            unsigned long p3d = 0, ppf = 0, psc = 0;
-
-            const uint64_t perf_tick = svcGetSystemTick();
-            const uint64_t wall_us = (perf_tick - s_perflog_tick) * 1000000u / SYSCLOCK_ARM11;
-            bool valid = false;
-            if (s_perflog_on && R_SUCCEEDED(GSPGPU_GetPerfLog(&now))) {
-                valid = s_perflog_valid;
-                /* Differences of the running totals (unsigned, so a wrap
-                 * still subtracts correctly), per picture. */
-                p3d = (now.entries[GSPGPU_EVENT_P3D].totalDurationUs -
-                       s_perflog_prev.entries[GSPGPU_EVENT_P3D].totalDurationUs) /
-                      600u;
-                ppf = (now.entries[GSPGPU_EVENT_PPF].totalDurationUs -
-                       s_perflog_prev.entries[GSPGPU_EVENT_PPF].totalDurationUs) /
-                      600u;
-                psc = (now.entries[GSPGPU_EVENT_PSC0].totalDurationUs -
-                       s_perflog_prev.entries[GSPGPU_EVENT_PSC0].totalDurationUs +
-                       now.entries[GSPGPU_EVENT_PSC1].totalDurationUs -
-                       s_perflog_prev.entries[GSPGPU_EVENT_PSC1].totalDurationUs) /
-                      600u;
-                /* Each operation engine is serial. Its total cannot exceed
-                 * the wall interval (PSC is the sum of two fill engines).
-                 * Reject counter resets/torn reads instead of presenting a
-                 * nearly-2^32 unsigned difference as GPU work. */
-                if (p3d > wall_us / 600u + 1u || ppf > wall_us / 600u + 1u ||
-                    psc > 2u * (wall_us / 600u + 1u)) {
-                    valid = false;
-                }
-                s_perflog_tick = perf_tick;
-                s_perflog_prev = now;
-                s_perflog_valid = true;
-            } else {
-                s_perflog_valid = false;
-            }
-            /* Discard the first window: GSP start timestamps survive enable,
-             * and the first observed P3D total was nonsensical on O3DS log 3.
-             * A failed read also requires a fresh baseline. */
-            if (!valid) {
-                p3d = ppf = psc = 0;
-            }
-            kj_log("[gputime] 600 pictures: GSP us/picture P3D %lu PPF %lu PSC %lu (log %s); "
-                   "C3D completed queues %lu drawing ms avg %.2f max %.2f; cmdbuf use max %u%%",
-                   p3d, ppf, psc, valid ? "valid" : "baseline/unavailable",
-                   (unsigned long)s_completed_queues,
-                   (double)(s_completed_queues != 0u ? s_draw_ms_sum / s_completed_queues : 0.0f),
-                   (double)s_draw_ms_max, (unsigned)(s_cmdbuf_max * 100.0f));
-            s_draw_ms_sum = 0.0f;
-            s_draw_ms_max = 0.0f;
-            s_cmdbuf_max = 0.0f;
-            s_completed_queues = 0;
-        }
+        renderer_diag snapshot;
+        renderer_diag_collect(&snapshot, f);
+        renderer_diag_reset_window();
+        renderer_diag_log(&snapshot);
     }
 #endif
 }
