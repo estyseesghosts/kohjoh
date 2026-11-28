@@ -25,7 +25,7 @@ jobs:
           # commit, so those objects must be present.
           fetch-depth: 0
       - name: Install host test prerequisites
-        run: apt-get update && apt-get install -y gcc python3 make git
+        run: apt-get update && apt-get install -y gcc python3 make git libasan8 libubsan1
       - name: Trust the checkout inside the container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Run native regression suite
@@ -37,6 +37,8 @@ jobs:
             export KJ_REFERENCE="$BASE_SHA"
           fi
           python3 tests/native/run_host.py
+      - name: Run Address/Undefined sanitizer variants
+        run: python3 tests/native/run_sanitizers.py
   build:
     runs-on: ubuntu-latest
     container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
@@ -56,3 +58,35 @@ jobs:
         with:
           name: kohjoh-3dsx
           path: build/kohjoh-*.3dsx
+  summary:
+    runs-on: ubuntu-latest
+    needs: [format, native, build]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Trust the checkout inside the runner
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Report cleanup validation summary
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+          FORMAT: ${{ needs.format.result }}
+          NATIVE: ${{ needs.native.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          base="${BASE_SHA:-origin/main}"
+          ref=$(git merge-base "$base" HEAD)
+          echo "== cleanup validation summary =="
+          echo "reference SHA: $ref"
+          echo "current SHA:   $HEAD_SHA"
+          echo "test configs:  host gnu11 -O2; normal/profile differential; ASan+UBSan variants"
+          echo "format:   $FORMAT"
+          echo "native:   $NATIVE"
+          echo "build:    $BUILD (both editions: HeartGold, SoulSilver)"
+          if [ "$FORMAT" != success ] || [ "$NATIVE" != success ] || [ "$BUILD" != success ]; then
+            echo "RESULT: FAIL"
+            exit 1
+          fi
+          echo "RESULT: PASS"
