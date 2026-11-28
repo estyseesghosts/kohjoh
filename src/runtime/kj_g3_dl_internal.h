@@ -128,7 +128,6 @@ typedef struct dl_entry {
     uint16_t *idx;
     uint32_t nidx;
     uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
-    uint32_t bytes;
     uint32_t last_frame;
     dl_state *snap; /* pure state list: its final state (arena) */
 } dl_entry;

@@ -45,7 +45,7 @@ HARNESS = Template(r"""
 #include <string.h>
 
 /* Stub counters with the same names as the engine's; no live geometry. */
-static uint32_t s_dl_hits, s_dl_misses, s_dl_uncacheable, s_dl_bytes;
+static uint32_t s_dl_hits, s_dl_misses, s_dl_uncacheable;
 static uint32_t s_coarse_n;
 static uint64_t s_coarse_total, s_coarse_decode, s_coarse_replay, s_coarse_copy, s_coarse_layout;
 static dl_profile s_dl_profile[DL_PROFILE_SLOTS];
