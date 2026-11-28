@@ -132,6 +132,10 @@ typedef struct kj_g2d_obj_cache_source {
     const uint8_t *vram; /* OBJ character VRAM */
 } kj_g2d_obj_cache_source;
 
+/* matches: true only when every saved source byte is unchanged; never mutates
+ * the cache. keep: copies the sources into the entry and publishes valid only
+ * if the map and character snapshots both succeeded; on failure valid is
+ * false and the caller must rebuild. The compositor supplies char_lo/hi. */
 bool kj_g2d_bg_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src);
 void kj_g2d_bg_cache_keep(kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src,
                           uint32_t char_lo, uint32_t char_hi);

@@ -45,7 +45,12 @@ def main():
         return 0
     result = subprocess.run([tool, "--dry-run", "--Werror", *[str(p) for p in selected]],
                             cwd=ROOT)
-    return result.returncode
+    if result.returncode:
+        return result.returncode
+    # clang-format enforces layout, not braces. This scoped check covers the
+    # specific Coffeepot rule that touched control bodies are braced.
+    return subprocess.run([sys.executable, str(ROOT / "tools/check_unbraced.py")],
+                          cwd=ROOT).returncode
 
 
 if __name__ == "__main__":
