@@ -496,9 +496,7 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     lc->band_count = 0;
     if (c->screen == KJ_SCREEN_TOP && !(kj_script_debug() & KJ_DEBUG_NO_WIDEART) &&
         (kj_wideart_count() > 0 || (kj_script_debug() & KJ_DEBUG_ART_KEYS))) {
-        if (lc->band == NULL) {
-            lc->band = linearAlloc(2u * 4u * sizeof(kj_v2d));
-        }
+        kj_g2d_band_alloc(lc); /* retained module owns the allocation */
         if (lc->band != NULL) {
             lc->band_count = layer_bands(c, bg, lc->band);
         }

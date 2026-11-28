@@ -42,6 +42,9 @@ PARTS = {
     "BG_KEEP": function(RETAINED, "void kj_g2d_bg_cache_keep("),
     "OBJ_MATCH": function(RETAINED, "bool kj_g2d_obj_cache_matches("),
     "OBJ_KEEP": function(RETAINED, "void kj_g2d_obj_cache_keep("),
+    "CACHE_ALLOC": function(RETAINED, "bool kj_g2d_cache_alloc("),
+    "BAND_ALLOC": function(RETAINED, "bool kj_g2d_band_alloc("),
+    "RESET": function(RETAINED, "void kj_g2d_layer_cache_reset("),
     "BEGIN_FRAME": function(G2D, "void kj_g2d_begin_frame("),
 }
 
@@ -58,6 +61,10 @@ TEST_C = Template(r"""
 #define KJ_G2D_CACHE_QUADS 2304u
 
 typedef struct {
+    int16_t x, y;
+} kj_v2d;
+
+typedef struct {
     bool valid;
     uint8_t key[16];
     uint16_t pal[256];
@@ -71,6 +78,7 @@ typedef struct {
     int8_t oam_wide_dx[128];
     uint16_t slots[KJ_G2D_CACHE_QUADS];
     uint32_t count;
+    kj_v2d *quads, *band;
 } kj_g2d_layer_cache;
 
 typedef struct kj_g2d_bg_cache_source {
@@ -96,6 +104,8 @@ kj_g2d_layer_cache kj_g2d_bg_cache[2][4];
 kj_g2d_layer_cache kj_g2d_obj_cache[2];
 uint32_t kj_g2d_char_bytes_compared;
 static bool s_fail_malloc;
+static bool s_fail_linear;
+static unsigned s_linear_allocs, s_linear_frees;
 static unsigned s_touch_calls;
 static const uint16_t *s_touched_slots[8];
 
@@ -104,6 +114,19 @@ void *test_malloc(size_t n) {
         return NULL;
     }
     return malloc(n);
+}
+void *test_linear_alloc(size_t n) {
+    if (s_fail_linear) {
+        return NULL;
+    }
+    ++s_linear_allocs;
+    return malloc(n);
+}
+void test_linear_free(void *p) {
+    if (p != NULL) {
+        ++s_linear_frees;
+    }
+    free(p);
 }
 void kj_atlas_touch(const uint16_t *slots, uint32_t count) {
     assert(s_touch_calls < 8);
@@ -124,6 +147,15 @@ $BG_KEEP
 $OBJ_MATCH
 $OBJ_KEEP
 #undef malloc
+/* Redirect only the extracted storage helpers; the harness's own allocator
+ * stubs still call the real allocator. */
+#define linearAlloc test_linear_alloc
+#define linearFree test_linear_free
+$CACHE_ALLOC
+$BAND_ALLOC
+$RESET
+#undef linearAlloc
+#undef linearFree
 $BEGIN_FRAME
 
 static uint8_t s_bg_vram[0x80000];
@@ -227,11 +259,35 @@ static void test_begin_frame_touch(void) {
     puts("PASS retained slots are touched before frame allocations");
 }
 
+static void test_storage_allocation(void) {
+    kj_g2d_layer_cache lc;
+    memset(&lc, 0, sizeof(lc));
+
+    s_fail_linear = true;
+    assert(!kj_g2d_cache_alloc(&lc) && lc.quads == NULL);
+    s_fail_linear = false;
+    assert(kj_g2d_cache_alloc(&lc) && lc.quads != NULL);
+    s_fail_linear = true;
+    assert(!kj_g2d_band_alloc(&lc) && lc.band == NULL);
+    s_fail_linear = false;
+    assert(kj_g2d_band_alloc(&lc) && lc.band != NULL);
+
+    const unsigned allocs = s_linear_allocs;
+    const unsigned frees = s_linear_frees;
+    assert(allocs == 2u && frees == 0u);
+    kj_g2d_layer_cache_reset(&lc);
+    assert(s_linear_frees == frees + 2u && lc.quads == NULL && lc.band == NULL);
+    kj_g2d_layer_cache_reset(&lc); /* repeated reset must not free twice */
+    assert(s_linear_frees == frees + 2u);
+    puts("PASS retained storage: failed allocation, ownership and single free");
+}
+
 int main(void) {
     test_bg();
     test_obj();
     test_failure_and_independence();
     test_begin_frame_touch();
+    test_storage_allocation();
     puts("PASS G2D retained: all cases");
     return 0;
 }
