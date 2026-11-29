@@ -1,0 +1,79 @@
+# Task 15 — final results and bounded handoff
+
+## Outcome
+
+This bounded pass produced a truthful G3 work census and a small hot-path code
+motion, both verified locally. It did **not** demonstrate the 30 pictures/s
+cadence or the 25 ms p95 / 30 ms p99 headroom target on Old 3DS hardware,
+because the pass was restricted to LOTUS/MCP testing and LOTUS is not a timing
+authority. No core geometry producer was removed: Task 03 found no provably
+immutable class, so Phase B was correctly deferred rather than fabricated.
+
+## Source / build identifiers
+
+- Inspected source: `abb32f53212c1d2d8beed0ead577e220ff00904e`.
+- Clean baseline commit: `b58cef26145af45a1e73241f915c237ff5b13fdb` (tag `perf-repair-baseline`).
+- Candidate commits and exact build SHAs: recorded in git log and each
+  `*.build-info.txt`; both editions, normal and profile, built sequentially
+  with clean stamps (`dirty: no`) and no stale-archive fallback.
+- Toolchain: devkitARM r68-1 / gcc 16.1.0, libctru 2.7.1, citro3d 1.7.1.
+- Patch stack: 109/109 applied, 0 missing.
+
+## Work eliminated by category
+
+| Category | Result |
+| --- | --- |
+| State execution | unchanged (pure-prefix snapshot already present) |
+| CPU vertex generation | unchanged (vertex-plan cut deferred as unsafe) |
+| Attribute generation / FIFO words / copies / draw calls | unchanged |
+| Hot instruction footprint | rare BOX/POS/VEC code moved out of the common switch body |
+| Diagnostic work | one aggregate `g3work` census, compiled out of normal builds |
+
+## p50 / p95 / p99, cadence, skips, GPU, audio, memory
+
+- HeartGold heavy field (frozen quoted hardware log, `ce513d3-dirty-prof`,
+  N3DS-underclock): active logic+publish p50 46,258 µs; logic p50 35,485 µs;
+  publish p50 11,389 µs; G3D p50 5,954 µs; 35,096 FIFO words/game frame;
+  274 presents skipped / 600 pictures; GPU draw ~4 ms. p95/p99 of active work:
+  **unavailable** in the supplied quote.
+- Candidate hardware p50/p95/p99: **unavailable — no hardware run** (LOTUS only).
+- LOTUS captures establish correctness/workload counts, not cadence or FPS.
+- Audio underruns and peak memory: **unavailable** in LOTUS (audio muted); no
+  new allocation, so the Old 3DS memory budget is unchanged from baseline.
+- 25 ms p95 / 30 ms p99 headroom target: **not demonstrated**; the gap remains
+  the entire CPU-bound heavy scene.
+
+## Keep / revert / deferred, commit-level
+
+| Task | Decision | One-sentence reason |
+| --- | --- | --- |
+| 01 baseline | KEEP | Clean SHA, tag, patch/toolchain record and protocol established. |
+| 02 census | KEEP | Truthful additive work counts, normal builds unaffected, test passes. |
+| 03 inventory | KEEP | No immutable class is provable; gate defers Phase B. |
+| 04 vertex plan | DEFER | Compact plan already exists; deeper caching would bake live lighting. |
+| 05 state work | SUPERSEDED | Existing pure-prefix path plus prior whole-state A/B showed no win. |
+| 06 cold split | KEEP | Real instruction motion out of the hot switch with unchanged hashes. |
+| 07 checkpoint A | PENDING USER HARDWARE | No hardware run in this pass. |
+| 08–12 Phase B | DEFER | Gated on a proven immutable class that Task 03 did not find. |
+| 13 secondary costs | DEFER | Conditional precondition unmet; theoretical ceiling far below the gap. |
+| 14 correctness | KEEP | Differential suite, style checks and LOTUS smoke pass; no known regression. |
+| 15 final | KEEP | Reports the gap and the hardware caveat instead of claiming success. |
+
+## Stereo implications
+
+Vertices remain object-space with per-frame matrix palettes; no eye-specific
+data is cached. GPU headroom is ample but CPU preparation and draw-command
+count are unchanged, so two-view rendering is not yet realistic at the target.
+
+## Next bounded target (only if substantial work remains)
+
+The remaining gap is the CPU-bound heavy field. A future pass should first
+perform the user hardware Checkpoint A with matching normal builds; if the
+census shows `plan_calls` dominating, revisit the lighting key contract with a
+matching ELF and per-entry flags before attempting any static retention.
+No speculative micro-optimisation list is attached.
+
+## Evidence caveat
+
+A completed plan without a meaningful hardware result is not a success claim.
+This report explicitly records `O3DS_UNTESTED` and `N3DS_UNDERCLOCK_QUOTED_ONLY`.

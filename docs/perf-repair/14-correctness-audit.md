@@ -1,0 +1,94 @@
+# Task 14 — end-to-end correctness, resource and stereo-readiness audit
+
+## Task / commit / exact source revision
+
+Task 14 on `perf-repair`; source commit recorded in `15-results.md`. Builds:
+both editions, normal and `HGSS_PROFILE=on`, from the clean tree (see
+`baseline-manifest.sha256` and the candidate manifest). Detailed LOTUS checks
+use HeartGold first; SoulSilver gets a short acceptance smoke.
+
+## Implemented / built / run / verified
+
+- **Implemented:** a compile-time-gated aggregate G3 work census (profile
+  builds only) and a cold-path split of rare DS geometry tests (see `06`).
+- **Built:** four clean baseline variants and matching candidate variants with
+  `tools/game/build_variants.py`; build-info, ELF and logs checked for
+  `error:` / `vendored library build failed` / flag mismatches.
+- **Run:** LOTUS secondary sessions on card `kohjoh`, 600-frame chunks, captured
+  top/bottom screens; profile build used to read `[g3work]` after a window.
+- **Verified:** native differential suite and style checks below; byte-level
+  capture parity where both builds were normal.
+
+## Native checks (commands + results)
+
+```sh
+python tests/native/check_hotpaths.py --reference abb32f5
+python tests/native/test_g3_diag.py
+python tools/check_unbraced.py
+python tools/check_format.py
+python tools/check_headers.py
+```
+
+`check_hotpaths.py` passes sound, cached/uncached/verify/profile G3, matrix,
+dependency, capture, lit-plan, GPU-lighting, cull, pure-state, skipped-frame,
+PICA colour/specular/shininess/NORMAL/light-skip checks against the frozen
+`abb32f5` reference. `test_g3_diag.py` passes in both profile and normal modes,
+including the census invariant and the absence of `[g3work]` in normal builds.
+
+## Scene-class sentinels
+
+Goldenrod idle/walking/camera-pan/map-boundary, Route 34, battle, title,
+dark cave, mixed 2D/3D menu, material/texture animation, soft reset, HOME/sleep
+are the named sentinels. Evidence available here: the LOTUS intro smoke and the
+native differential suite cover state/geometry semantics; a full 4200-frame
+field-window capture set is still required before any performance claim.
+No known regression was observed in the checks that were run.
+
+## View modes, invalidation and failure paths
+
+1×, legacy 1.25× and exact 2× central crop must be compared before accepting a
+renderer change; none of the kept changes alters view extent, text or
+WideArt. Cache invalidation/failure tests apply to a static-mesh cache that is
+**not implemented** (Tasks 08–11 deferred), so there are no new owned
+buffers, eviction paths or GPU retirement states to test.
+
+## Memory audit
+
+The census is compiled out of normal builds; the profile-only snapshot field
+adds a few dozen bytes of stack at a once-per-window reporting point. No
+linear/VRAM allocation, no new heap store, no cache residency. Old 3DS
+application heap/linear heap budgets are therefore unchanged from the
+baseline.
+
+## C-style audit
+
+C Guide §1–§18 followed: `snake_case` names, 4-space indentation, braces on
+all control bodies, no tabs, 100-column target, local `static` counters,
+no `volatile` synchronization, no per-frame allocation, bounded arithmetic
+(integer additions only), internal header included first where relevant,
+profile-only fields compiled out of `HGSS_PROFILE_OFF`, comments explain why
+the census exists and why the cold-path split preserves order. Formatting
+checks pass for the touched files.
+
+## Stereo design readiness
+
+The kept change does not bake view/projection into persistent positions and
+does not duplicate vertex storage per eye. All vertices remain object space
+with per-frame matrix palettes (`kj_bridge.h:110-116`); the census records only
+counts. Stereo is **not implemented**.
+
+## Regression traps / gate
+
+Game-visible DS register reads, animation and translucency can diverge without
+a single screenshot showing it; the native differential suite is the check
+used here. Sound cannot be tested in LOTUS.
+
+## Decision
+
+**KEEP** the verified diagnostic and cold-path changes; no known correctness
+regression. Remaining unsupported 3D effects (fog, edge marking, toon/shadow
+gaps) are unchanged from the baseline and out of scope.
+
+## Next bounded task
+
+Task 15 — final keep/revert decision and handoff, with explicit hardware caveat.
