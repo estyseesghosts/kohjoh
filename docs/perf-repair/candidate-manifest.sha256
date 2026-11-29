@@ -1,0 +1,18 @@
+# Task 01/14 clean candidate manifest
+# Compiled source: 59dcd5f1eb2e9a6c68cc05a73fe83d8eb3d13540 (clean tree).
+# Rebuilt from freshly emptied output directories with tools/game/build_variants.py -j 32.
+# Each build-info reports dirty: no; build logs have no error:/vendored library build failed.
+# gold-normal finished before the later docs-only commits and is stamped 59dcd5f;
+# the other three are stamped c71cff1. No source file changed between them.
+b9744021ce96a07991b043ca668d874365feab2f1e5e2408809b54d5b6ec03c2  build/kj-gold-normal/pokeheartgold-3ds.elf
+b4ca400e610c7c9a8e9541824a7ff6cc5ef4f57644cdef2050ba2e1ad8ed814b  build/kj-gold-normal/pokeheartgold.3dsx
+12ab2adc673ab26dabc01a6223ec9fa067b7fa3b0dd96e1dc407220c3c82d817  build/kj-gold-normal/pokeheartgold.build-info.txt
+7ca655ffb4114b3770570c819c7cf2829c20dabdc8c6b5a48a445750949cdfd1  build/kj-gold-prof/pokeheartgold-3ds.elf
+3706205f99f8c651113c455cb565b7445f33cff3437e10c4a9c14eceb581b4c7  build/kj-gold-prof/pokeheartgold.3dsx
+f88f09bcf59141cff0cf97c4d4af5aea42dc489f7cd00b9e06d8fff2dd8c0f02  build/kj-gold-prof/pokeheartgold.build-info.txt
+cfc50c4dff52104e70997fe9a3ac3fa6a18068a8927575dd76e5ee5c50f178f3  build/kj-silver-normal/pokesoulsilver-3ds.elf
+eb9a1067b4997b583d12d576d6504a5e59f74f7d83029a82c7e14642baa42691  build/kj-silver-normal/pokesoulsilver.3dsx
+2714cc043d87722f660f6356a0f44bc1beec587d91a40fe930a6a3aee3aaaa0a  build/kj-silver-normal/pokesoulsilver.build-info.txt
+654d85f4024bd6fcddc55620a6089b41c1363aa10f99c3fb5467dd7a65283ea2  build/kj-silver-prof/pokesoulsilver-3ds.elf
+97d8b85af3438f0e2eaf0057554b496fc8a12288c6c4691771045f9454042d31  build/kj-silver-prof/pokesoulsilver.3dsx
+bfd6b7fec1f2bb661b3ff8e3d9a785d0f67f97c426cfcace21c0fe87f59bce5d  build/kj-silver-prof/pokesoulsilver.build-info.txt
