@@ -97,17 +97,15 @@ static uint32_t s_replay_calls, s_replay_execs;
 #define replay_timed(stage, counter, call) do { (call); } while (0)
 #endif
 #ifndef HGSS_PROFILE_OFF
-#define replay_exec(op, p)                                                       \
-    do {                                                                         \
-        ++s_work.replay_ops;                                                     \
-        replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p));  \
+#define replay_exec(op, p)                                                                         \
+    do {                                                                                           \
+        ++s_work.replay_ops;                                                                       \
+        replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p));                    \
     } while (0)
 #else
-#define replay_exec(op, p) \
-    replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p))
+#define replay_exec(op, p) replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p))
 #endif
-#define replay_apply(st) \
-    replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, dl_state_apply(st))
+#define replay_apply(st) replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, dl_state_apply(st))
 
 /* ------------------------------------------------------------- matrices */
 

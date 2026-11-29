@@ -56,7 +56,13 @@ against `abb32f5` before any source change.
 
 ## Tooling caveat
 
-`tools/check_format.py` requires clang-format 18.1.8, which is not installed in
-this environment; it reports `clang-format not found`. `check_unbraced.py` and
-`check_headers.py` pass, and touched files were checked manually for the
-100-column target (one pre-existing 102-column line in a test helper).
+`tools/check_format.py` requires clang-format 18.1.8 on `PATH`; it reports
+`clang-format not found` with the default PATH. A pinned 18.1.8 binary does
+exist at `C:/Users/terezi/AppData/Local/Temp/opencode/clang312-venv/Scripts/`.
+When run with that on PATH the repository-wide check is **not clean at the
+baseline**: `renderer_diag.c`, `kj_g3.c` and `kj_g3_diag.c` already contain
+layout violations (mainly 80-column `replay_timed` macro alignment) from
+earlier passes. Cleanup-5 aligned its new `replay_exec` macro to the pinned
+100-column style and introduced no new violations (see `06-hot-code-map.md`
+and `14-correctness-audit.md`). `check_unbraced.py` and `check_headers.py`
+pass, and no `kj_g3*.c` line exceeds 100 columns.

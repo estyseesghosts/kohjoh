@@ -96,8 +96,12 @@ all control bodies, no tabs, 100-column target, local `static` counters,
 no `volatile` synchronization, no per-frame allocation, bounded arithmetic
 (integer additions only), internal header included first where relevant,
 profile-only fields compiled out of `HGSS_PROFILE_OFF`, comments explain why
-the census exists and why the cold-path split preserves order. Formatting
-checks pass for the touched files.
+the census exists and why the cold-path split preserves order. `check_unbraced.py`
+and `check_headers.py` pass. The pinned clang-format 18.1.8 was run from the
+local venv against the repository `.clang-format`; the baseline already had
+pre-existing layout violations in `kj_g3.c`/`kj_g3_diag.c`, and the new
+`replay_exec` macro was aligned so this pass adds none (violations went from
+19 at baseline to 17 at the candidate). No `kj_g3*.c` line exceeds 100 columns.
 
 ## Stereo design readiness
 
@@ -127,7 +131,7 @@ Task 15 — final keep/revert decision and handoff, with explicit hardware cavea
 - **Task / commit / exact source revision:** Task 14; source 59dcd5f (census fix) + docs 1bb945d.
 - **What actual work was avoided (not only a 'hit' counter):** None in the audit itself; the retained changes are the census and cold-path split.
 - **What state and resources remain live / why equivalent:** No new renderer path; no static cache; vertices remain object-space with per-frame palettes.
-- **Correctness tests and deterministic capture hashes:** check_hotpaths.py --reference abb32f5 PASS; test_g3_diag.py PASS both modes; unbraced/header checks PASS; check_format.py unavailable (clang-format 18.1.8 missing).
+- **Correctness tests and deterministic capture hashes:** check_hotpaths.py --reference abb32f5 PASS; test_g3_diag.py PASS both modes; unbraced/header checks PASS; pinned clang-format 18.1.8 run from the local venv, with no new violations introduced by this pass (pre-existing ones remain out of scope).
 - **Normal ELF hot-function sizes and memory high-water:** execute 0x105c; helper 0x5bc; fifo_words_impl 0x224c; no new allocation, memory high-water unchanged.
 - **LOTUS host-side workload comparison (not O3DS time):** 3,000-frame profiler run reached the field window; 90,508 calls / 3,754,882 words per 600 pictures; counts, not O3DS time.
 - **Real-device checkpoint result, if this is a checkpoint:** Not run; LOTUS only.

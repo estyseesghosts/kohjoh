@@ -113,9 +113,15 @@ none previously asserted *which* site incremented `s_dl_hits`.
 
 ## Normal ELF hot-function sizes and memory high-water
 
-To be filled from the clean baseline and candidate builds (see
-`00-baseline.md`). The census is compiled out of `HGSS_PROFILE_OFF`; the test
-above proves no `[g3work]` line exists in that mode.
+The census is compiled out of `HGSS_PROFILE_OFF`; the test above proves no
+`[g3work]` line exists in that mode. Measured on the clean normal HeartGold ELF
+(`build/kj-gold-normal/pokeheartgold-3ds.elf`, SHA-256 in `candidate-manifest.sha256`,
+sizes detailed in `06-hot-code-map.md`): `fifo_words_impl` 0x224c,
+`execute` 0x162c before the Task 06 cold split (0x105c after),
+`vertex_plan` 0x58c, `fast_vertex` 0x55c. The profile-only `kj_g3_work`
+snapshot adds no normal-build storage; the only runtime use is a few dozen
+bytes of stack at the once-per-600-picture reporting point, so the Old 3DS
+linear/ordinary heap high-water is unchanged from the baseline.
 
 ## LOTUS host-side workload comparison (not O3DS time)
 
