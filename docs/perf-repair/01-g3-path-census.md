@@ -75,6 +75,7 @@ reset zeroes once, then the cold formatter logs.
 | `hot_ops`, `replay_ops` | `hot_command` / `replay_exec` operations executed | `hot_command`, `replay_exec` macro |
 | `block_appends`, `block_cull_skips` | successful retained block copies; blocks skipped by conservative culling | `dl_replay_impl` |
 | `whole_list_reuse` | state-only whole-list replay with no vertex-data exit | early return in `dl_replay_impl` |
+| `same_words_key_miss` | large lists (>=512 words) whose command bytes are byte-identical to the recorded copy but whose dependency key missed: geometry rebuilt for state churn, not new content | `fifo_words_impl`, reusing the existing `memcmp` |
 | `game_frames`, `pictures` | denominators supplied once per window: H-blank walks and the 600-submission window | `kj_frame.c` before capture |
 
 **Additive invariant (one terminal path per FIFO call):**
