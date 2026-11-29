@@ -3860,7 +3860,6 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     }
 #ifndef HGSS_PROFILE_OFF
     ++s_dl_misses;
-    ++s_work.live_decodes;
 #endif
     if (e->recorded && !verify) {
         dl_drop_recording(e);
@@ -3893,6 +3892,11 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
 #ifdef KJ_G3_GPU_LIGHTING
     s_bake_lighting = true;
+#endif
+#ifndef HGSS_PROFILE_OFF
+    /* Counted here, after the vertex-plan exit above, so each FIFO call has
+     * exactly one terminal path in the census. */
+    ++s_work.live_decodes;
 #endif
     decode_words(words, count);
 #ifdef KJ_G3_GPU_LIGHTING
