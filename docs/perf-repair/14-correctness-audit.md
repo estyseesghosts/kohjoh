@@ -52,9 +52,12 @@ That discovery window also exposed a real accounting bug: the path counters
 summed to 90,537, 29 more than `calls`. A lit list that churned twice took the
 `vertex_plan` exit *after* `live_decodes` had been incremented, so one call was
 counted in two terminal paths. The increment was moved to the direct-decode
-site after that exit (`59dcd5f`); the additive invariant now holds at runtime,
-not just for the seeded native harness. This is the strongest evidence that
-the census counts work rather than merely hits.
+site after that exit (`59dcd5f`). On the final clean rebuild the same 3,000-frame
+run reports `live 77,351 / never 0 / state 6,760 / block 3,625 / plan 2,772`,
+which sums to **90,508 = `calls`** exactly; `live_decodes` dropped by the same
+29 that were previously double-counted. The additive invariant now holds at
+runtime, not just for the seeded native harness. This is the strongest evidence
+that the census counts work rather than merely hits.
 
 The normal-build candidate was advanced 600 frames on the same card with no
 guest error and correct intro rendering (captures compared visually; the

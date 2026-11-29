@@ -48,12 +48,13 @@ immutable class, so Phase B was correctly deferred rather than fabricated.
 
 ## LOTUS workload evidence (counts only)
 
-A 3,000-frame profile run reached the heavy field window and reported (per
-600 pictures): 90,508 FIFO calls / 3,754,882 words, 150 calls and 6,258 words
-per game frame, 681,486 emitted vertices, 525,630 indices, 1,309,369 hot ops,
-92,483 replay ops, 19,055 block appends and 13,888 cull skips. This is the
-measured shape of the remaining CPU-bound work, not a duration. It also caught
-a census double-count (29 calls in two terminal paths) that the seeded native
+A 3,000-frame profile run on the final clean build reached the heavy field
+window and reported (per 600 pictures): 90,508 FIFO calls / 3,754,882 words,
+150 calls and 6,258 words per game frame, 681,486 emitted vertices, 525,630
+indices, 1,309,369 hot ops, 92,483 replay ops, 19,055 block appends and 13,888
+cull skips. Path counts 77,351 + 0 + 6,760 + 3,625 + 2,772 equal `calls`
+exactly. This is the measured shape of the remaining CPU-bound work, not a
+duration. An earlier run caught a 29-call double count that the seeded native
 test could not; `59dcd5f` restores the additive invariant. The normal candidate
 ran 600 frames with no guest error and correct intro rendering.
 
