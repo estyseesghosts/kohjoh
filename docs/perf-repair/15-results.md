@@ -91,3 +91,16 @@ No speculative micro-optimisation list is attached.
 
 A completed plan without a meaningful hardware result is not a success claim.
 This report explicitly records `O3DS_UNTESTED` and `N3DS_UNDERCLOCK_QUOTED_ONLY`.
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 15; final tip 1bb945d on perf-repair.
+- **What actual work was avoided (not only a 'hit' counter):** Hot switch footprint only; no geometry producer, state execution or draw call was eliminated.
+- **What state and resources remain live / why equivalent:** All DS state, geometry and lighting remain live; no eye-specific or static data cached.
+- **Correctness tests and deterministic capture hashes:** Native differential suite, G3 diag test and style checks PASS; hashes in 14-correctness-audit.md.
+- **Normal ELF hot-function sizes and memory high-water:** execute 0x162c -> 0x105c; helper 0x5bc; fifo_words_impl 0x224c; memory budget unchanged.
+- **LOTUS host-side workload comparison (not O3DS time):** Field window counts recorded (calls/words/verts/ops); no cadence or timing evidence.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run; O3DS_UNTESTED and N3DS_UNDERCLOCK_QUOTED_ONLY.
+- **New or remaining regression risks:** 30 fps cadence and 25/30 ms tails remain unmeasured on hardware; Phase B deferred.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP bounded safe changes; report the failed/unproven performance goal honestly.
+- **Next bounded task:** User hardware Checkpoint A; no further speculative micro-optimisation.

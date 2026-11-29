@@ -144,3 +144,16 @@ classified as undetermined rather than guessed.
 
 Task 03 — resolve real producers and classify immutable/dynamic assets (the
 independent inventory is in `02-hot-model-inventory.md`; its gate defers Phase B).
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 02; census code in 2d1652b, path-exclusivity fix in 59dcd5f.
+- **What actual work was avoided (not only a 'hit' counter):** None (diagnostic); s_dl_hits paths are classified by actual work, not by hit count.
+- **What state and resources remain live / why equivalent:** All DS state and rendering semantics unchanged; counters are profile-only and compiled out of normal builds.
+- **Correctness tests and deterministic capture hashes:** test_g3_diag.py PASS in both modes; check_hotpaths.py --reference abb32f5 PASS; LOTUS window found and fixed a 29-call double count.
+- **Normal ELF hot-function sizes and memory high-water:** Unchanged by the census: execute 0x162c, fifo_words_impl 0x224c; profile-only snapshot on the reporting stack.
+- **LOTUS host-side workload comparison (not O3DS time):** Field window 90,508 calls / 3,754,882 words per 600 pictures; counts, not time.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run; LOTUS only.
+- **New or remaining regression risks:** Counter overlap between terminal paths; fixed and validated at runtime.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP - truthful additive work counts with normal builds unaffected.
+- **Next bounded task:** Task 03 hot-model inventory.

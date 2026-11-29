@@ -90,3 +90,16 @@ differential hashes and no code growth elsewhere; otherwise REVERT.
 ## Next bounded task
 
 Task 07 — package the cumulative Phase A candidate for the hardware checkpoint.
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 06; source 2d1652b, code 3e03645.
+- **What actual work was avoided (not only a 'hit' counter):** Hot execute() body 5,684 -> 4,188 bytes (-26%); rare BOX/POS/VEC tests moved to a noinline helper; no command skipped.
+- **What state and resources remain live / why equivalent:** GXSTAT writes, s_coord mutation and clip/vector reads still execute at the same point in the stream.
+- **Correctness tests and deterministic capture hashes:** check_hotpaths.py --reference abb32f5 PASS; cull hash f88f16d21d934509 unchanged; test_g3_diag.py PASS.
+- **Normal ELF hot-function sizes and memory high-water:** execute 0x162c -> 0x105c; helper 0x5bc; fifo_words_impl 0x224c; no new allocation.
+- **LOTUS host-side workload comparison (not O3DS time):** Normal-build 600-frame smoke ran clean; LOTUS is not an I-cache authority.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run; hardware Checkpoint A pending.
+- **New or remaining regression risks:** One extra direct call on ops 0x70-0x72 only; clean rebuild avoids stale objects.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP - real hot-footprint reduction with unchanged differential hashes.
+- **Next bounded task:** Task 07 Phase A checkpoint decision.

@@ -68,3 +68,16 @@ rule 5 (reversible, evidence-backed changes) and rule 2 (stereo readiness).
 ## Next bounded task
 
 Task 09 — likewise gated; return to verified CPU work (already done in Tasks 02/06).
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 08; DEFERRED, no new commit.
+- **What actual work was avoided (not only a 'hit' counter):** None; an immutable class was not proven, so no static mesh was fabricated.
+- **What state and resources remain live / why equivalent:** Everything remains live per picture; no new owned buffers or lifetimes.
+- **Correctness tests and deterministic capture hashes:** No new code; native suite unchanged and passing.
+- **Normal ELF hot-function sizes and memory high-water:** No change from Task 06 sizes.
+- **LOTUS host-side workload comparison (not O3DS time):** Not applicable; no candidate binary for this task.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run.
+- **New or remaining regression risks:** Fabricating immutability would bake live lighting/matrices into stale geometry.
+- **Decision: KEEP / REVERT / DEFER - and why:** DEFER - Task 03 gate not met.
+- **Next bounded task:** Task 09 producer-cache decision.

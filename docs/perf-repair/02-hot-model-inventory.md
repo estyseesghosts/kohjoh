@@ -114,3 +114,16 @@ permission to cache.
 
 Task 04 — reduce repeated vertex-plan work on the path actually proven hot,
 with both lighting modes tested.
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 03; source 2d1652b + Task 06 cold split in 3e03645.
+- **What actual work was avoided (not only a 'hit' counter):** None; inventory only. No immutable model class was proven, so no static retention was fabricated.
+- **What state and resources remain live / why equivalent:** All game/draw state remains live per picture; vertices stay object-space with per-frame palettes.
+- **Correctness tests and deterministic capture hashes:** check_hotpaths.py --reference abb32f5 PASS; no capture hash changed.
+- **Normal ELF hot-function sizes and memory high-water:** Hot body execute 0x162c -> 0x105c; helper 0x5bc; fifo_words_impl 0x224c.
+- **LOTUS host-side workload comparison (not O3DS time):** Title/field counts recorded; no timing.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run.
+- **New or remaining regression risks:** Assuming a class is immutable when lighting or matrix state changes; gate defers Phase B.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP inventory; DEFER Phase B static retention.
+- **Next bounded task:** Task 04 vertex-plan decision.

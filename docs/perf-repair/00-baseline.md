@@ -157,3 +157,16 @@ established; no renderer change was made.
 ## Next bounded task
 
 Task 02 — truthful G3 work census and exact hot-path classification.
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 01; baseline commit b58cef26145af45a1e73241f915c237ff5b13fdb (tag perf-repair-baseline).
+- **What actual work was avoided (not only a 'hit' counter):** None; this is the frozen baseline and measurement protocol.
+- **What state and resources remain live / why equivalent:** All DS state, geometry, lighting and primitive semantics unchanged; only evidence files added.
+- **Correctness tests and deterministic capture hashes:** check_hotpaths.py --reference abb32f5 PASS on the frozen source; native hashes in 00-baseline.md.
+- **Normal ELF hot-function sizes and memory high-water:** fifo_words_impl 0x224c, execute 0x162c, vertex_plan 0x58c; no new allocation.
+- **LOTUS host-side workload comparison (not O3DS time):** Boot smoke only; counts, not O3DS time.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run; hardware protocol defined but no checkpoint executed.
+- **New or remaining regression risks:** Stale-object/file-handle contamination; controlled by clean rebuilds and stopping LOTUS sessions.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP - clean SHA, tag, patch/toolchain record and protocol.
+- **Next bounded task:** Task 02 path census.

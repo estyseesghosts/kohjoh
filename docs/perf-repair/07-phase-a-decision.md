@@ -50,3 +50,16 @@ clarity changes and report the gap.
 
 Tasks 08–12 are gated and deferred; Task 14 completes the correctness/resource
 audit and Task 15 reports the bounded result and the missing hardware evidence.
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 07; cumulative source 3e03645 (+ 59dcd5f census fix).
+- **What actual work was avoided (not only a 'hit' counter):** Only Task 06 code motion removes hot instructions; the census removes no work.
+- **What state and resources remain live / why equivalent:** No new renderer path; all DS state and geometry semantics unchanged.
+- **Correctness tests and deterministic capture hashes:** Native differential suite and style checks referenced in 14-correctness-audit.md; hashes unchanged.
+- **Normal ELF hot-function sizes and memory high-water:** execute 0x162c -> 0x105c; helper 0x5bc; fifo_words_impl 0x224c.
+- **LOTUS host-side workload comparison (not O3DS time):** Smoke and census windows on card kohjoh; counts, not time.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run; Checkpoint A is a user hardware action.
+- **New or remaining regression risks:** No tangible O3DS gain measured; only safe independent changes retained.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP safe changes; Phase A performance bar not demonstrated.
+- **Next bounded task:** Tasks 08-12 deferred; Task 14 correctness audit.
