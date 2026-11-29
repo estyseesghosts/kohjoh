@@ -5,10 +5,13 @@ Added a compile-time-gated G3 work census that classifies display-list hits by
 actual work (state snapshot, retained blocks, vertex plan, live decode) instead
 of one shared hit counter; it is absent from normal builds. Moved the rare
 BOX/POS/VEC test bodies out of the hot opcode switch (pure code motion; native
-differential hashes unchanged; hot `execute` 5,684 -> 4,188 bytes). Task 03
-found no provably immutable model class, so Phase B static retention was
-correctly deferred rather than fabricated. Four clean normal/profile variants
-were built from the tagged source with clean stamps; native
+differential hashes unchanged; hot `execute` 5,684 -> 4,188 bytes). A LOTUS
+profile window exposed a 29-call double count between two terminal census
+paths; `59dcd5f` restores the additive invariant, which the seeded native test
+alone could not check. Task 03 found no provably immutable model class, so
+Phase B static retention was correctly deferred rather than fabricated. Four
+clean normal/profile variants were rebuilt from the clean tip with fresh output
+directories and clean stamps; native
 `check_hotpaths.py --reference abb32f5` and `test_g3_diag.py` pass, and LOTUS
 boot/census checks ran. **No Old 3DS hardware run** in this pass: the 30
 pictures/s cadence and 25 ms p95 headroom target remain **O3DS_UNTESTED**;
