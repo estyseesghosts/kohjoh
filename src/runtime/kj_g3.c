@@ -1318,6 +1318,27 @@ static void vec_test(uint32_t p) {
     }
 }
 
+/* Rare game-visible geometry tests. Keeping their fixed-point bodies out of
+ * the hot opcode switch reduces the common execute() footprint (Old 3DS has
+ * a 16 KiB L1 I-cache and no L2: coffeepot cpu-optimization.md). These are
+ * unconditional DS register writes and must still run at the same point in
+ * the command stream; this is code motion, not a skip. */
+static void __attribute__((noinline)) execute_geometry_tests(unsigned op, const uint32_t *p) {
+    switch (op) {
+    case 0x70:
+        box_test(p);
+        break;
+    case 0x71:
+        pos_test(p);
+        break;
+    case 0x72:
+        vec_test(p[0]);
+        break;
+    default:
+        break;
+    }
+}
+
 /* ------------------------------------------------------------- swap */
 
 static void swap_buffers(uint32_t param) {
@@ -1686,13 +1707,9 @@ static void execute_body(unsigned op, const uint32_t *p) {
         }
         break;
     case 0x70:
-        box_test(p);
-        break;
     case 0x71:
-        pos_test(p);
-        break;
     case 0x72:
-        vec_test(p[0]);
+        execute_geometry_tests(op, p);
         break;
     default:
         break;
