@@ -35,6 +35,32 @@ PICA colour/specular/shininess/NORMAL/light-skip checks against the frozen
 `abb32f5` reference. `test_g3_diag.py` passes in both profile and normal modes,
 including the census invariant and the absence of `[g3work]` in normal builds.
 
+## LOTUS runtime census (host-side workload, not O3DS time)
+
+The profile ELF contains `[g3work]`; LOTUS event history does not surface guest
+`NitroPort_Log` output, but the guest writes it to
+`sdmc:/3ds/kohjoh/logs/heartgold.log` on the copied card SD. Secondary sessions
+on card `kohjoh` were advanced in 600-frame chunks; the game submits 3D frames
+at about 30 fps, so the first 600-picture report needs roughly 1,800 emulator
+frames. At 20.600 s the first window is all zeros (title screen). At 40.631 s
+the field window reports 90,508 FIFO calls / 3,754,882 words, 150 calls and
+6,258 words per game frame, with 681,486 emitted vertices, 525,630 indices,
+1,309,369 hot ops, 92,483 replay ops, 19,055 block appends and 13,888 cull
+skips.
+
+That discovery window also exposed a real accounting bug: the path counters
+summed to 90,537, 29 more than `calls`. A lit list that churned twice took the
+`vertex_plan` exit *after* `live_decodes` had been incremented, so one call was
+counted in two terminal paths. The increment was moved to the direct-decode
+site after that exit (`59dcd5f`); the additive invariant now holds at runtime,
+not just for the seeded native harness. This is the strongest evidence that
+the census counts work rather than merely hits.
+
+The normal-build candidate was advanced 600 frames on the same card with no
+guest error and correct intro rendering (captures compared visually; the
+native differential hashes are the byte-level authority). No LOTUS run gives a
+timing, I-cache or Old 3DS cadence result.
+
 ## Scene-class sentinels
 
 Goldenrod idle/walking/camera-pan/map-boundary, Route 34, battle, title,

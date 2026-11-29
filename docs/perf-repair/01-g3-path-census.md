@@ -90,6 +90,15 @@ saved work; the emitted-vertex, op, append and cull counts are the work itself.
 The log prints calls/words twice, once divided by game frames and once by
 submitted pictures, so the two denominators are never conflated.
 
+**Runtime validation caught a counting bug the seeded harness could not.** A
+LOTUS profile window initially reported `calls 90508` but path counters summing
+to 90537: the lit key-churn exit incremented `live_decodes` and then called
+`vertex_plan`, counting one FIFO call in two terminal paths. The increment was
+moved to the direct-decode site after that exit, so each call has exactly one
+terminal path again. The seeded native test asserted the invariant on injected
+values; only the real workload exercised the churn exit. This is why the
+runtime census and the native test are both required.
+
 ## Correctness tests and deterministic capture hashes
 
 `python tests/native/test_g3_diag.py` passes in both modes. The profile harness

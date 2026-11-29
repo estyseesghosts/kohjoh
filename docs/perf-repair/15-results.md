@@ -13,9 +13,12 @@ immutable class, so Phase B was correctly deferred rather than fabricated.
 
 - Inspected source: `abb32f53212c1d2d8beed0ead577e220ff00904e`.
 - Clean baseline commit: `b58cef26145af45a1e73241f915c237ff5b13fdb` (tag `perf-repair-baseline`).
-- Candidate commits and exact build SHAs: recorded in git log and each
-  `*.build-info.txt`; both editions, normal and profile, built sequentially
-  with clean stamps (`dirty: no`) and no stale-archive fallback.
+- Candidate commits: `2d1652b` (baseline + census, Tasks 01–05),
+  `3e03645` (Task 06 cold split), `59dcd5f` (census path-exclusivity fix).
+  All four variants were rebuilt from the clean tip `59dcd5f` into freshly
+  emptied output directories; exact ELF/`.3dsx`/build-info SHA-256 values are
+  recorded in `candidate-manifest.sha256`. Build logs contain no `error:` or
+  `vendored library build failed` and each build-info reports `dirty: no`.
 - Toolchain: devkitARM r68-1 / gcc 16.1.0, libctru 2.7.1, citro3d 1.7.1.
 - Patch stack: 109/109 applied, 0 missing.
 
@@ -42,6 +45,17 @@ immutable class, so Phase B was correctly deferred rather than fabricated.
   new allocation, so the Old 3DS memory budget is unchanged from baseline.
 - 25 ms p95 / 30 ms p99 headroom target: **not demonstrated**; the gap remains
   the entire CPU-bound heavy scene.
+
+## LOTUS workload evidence (counts only)
+
+A 3,000-frame profile run reached the heavy field window and reported (per
+600 pictures): 90,508 FIFO calls / 3,754,882 words, 150 calls and 6,258 words
+per game frame, 681,486 emitted vertices, 525,630 indices, 1,309,369 hot ops,
+92,483 replay ops, 19,055 block appends and 13,888 cull skips. This is the
+measured shape of the remaining CPU-bound work, not a duration. It also caught
+a census double-count (29 calls in two terminal paths) that the seeded native
+test could not; `59dcd5f` restores the additive invariant. The normal candidate
+ran 600 frames with no guest error and correct intro rendering.
 
 ## Keep / revert / deferred, commit-level
 
