@@ -90,6 +90,9 @@ void kj_g3_diag_log(const kj_g3_diag *d) {
                       (unsigned long)w->hot_ops, (unsigned long)w->replay_ops,
                       (unsigned long)w->block_appends, (unsigned long)w->block_cull_skips,
                       (unsigned long)w->whole_list_reuse);
+        NitroPort_Log("[g3work] large lists with unchanged words but a missed key %lu "
+                      "(geometry rebuilt for state churn, not new content)",
+                      (unsigned long)w->same_words_key_miss);
     }
 #ifdef KJ_G3_CULL
     NitroPort_Log("[g3cull] retained blocks tested %lu culled %lu (vertices %lu triangles %lu not "

@@ -3724,7 +3724,16 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             e->key_misses = 1;
         }
 #endif
-        if (memcmp(e->words, words, count * 4u) != 0) {
+        const bool words_same = memcmp(e->words, words, count * 4u) == 0;
+#ifndef HGSS_PROFILE_OFF
+        /* A large list whose bytes did not change but whose key missed is
+         * geometry being rebuilt for a state dependency, not new content.
+         * This counts the work Phase B would eliminate if immutability holds. */
+        if (count >= 512u && words_same) {
+            ++s_work.same_words_key_miss;
+        }
+#endif
+        if (!words_same) {
 #ifndef HGSS_PROFILE_OFF
             s_dl_cov[DLC_CHANGED] += (uint32_t)count;
 #endif

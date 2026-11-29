@@ -1,17 +1,28 @@
-# Fresh clean cleanup-5 A/B binaries
-# Source baseline: b58cef26145af45a1e73241f915c237ff5b13fdb (tag perf-repair-baseline)
-# Source candidate: 8679f75d946ab9e8846f832e349f7bd207dc2c9d (main/perf-repair)
-# Both built sequentially with tools/game/build_variants.py -j 32, dirty: no, 109/109 patches
-# Build logs contain no error: / vendored library build failed.
+# Fresh clean cleanup-5 A/B binaries (normal + profile)
+# Baseline source: b58cef26145af45a1e73241f915c237ff5b13fdb (tag perf-repair-baseline)
+# Candidate source: 8679f75d946ab9e8846f832e349f7bd207dc2c9d (main/perf-repair)
+# Clean worktrees, 109/109 patches, build-info dirty: no, logs clean of error:/stale-archive.
 59ac5bae45b204d1b5112452d7cd49a738f13958c17d208830ba369fdc0d7704  build/perf-repair-fresh/baseline/gold-normal/pokeheartgold-3ds.elf
 9809ba5a154a88b28c3ccc9a0f60027ca49cade70198ee3bf11ed6e953db862c  build/perf-repair-fresh/baseline/gold-normal/pokeheartgold.3dsx
 b52d48a4cb77b9345b267e196e1f49d943d898c283633777414a11edad28f16d  build/perf-repair-fresh/baseline/gold-normal/pokeheartgold.build-info.txt
+05c4eef4ed866153afe874d031ef32a3e27f72b89d7b69aeecaf70fb59bcb541  build/perf-repair-fresh/baseline/gold-prof/pokeheartgold-3ds.elf
+698f189b2c35623bfe9611ca14adda2784b19d328cd2afa1b710381c692cc355  build/perf-repair-fresh/baseline/gold-prof/pokeheartgold.3dsx
+a7e3b8b36a0b4550bc1cec085ab2eab33b25ff37f8bd350dd66f212de4dcd3d0  build/perf-repair-fresh/baseline/gold-prof/pokeheartgold.build-info.txt
 6463dd563bfd5658a6937610ae0e357c6931f46eac50f96323cf69818da1d572  build/perf-repair-fresh/baseline/silver-normal/pokesoulsilver-3ds.elf
 2520a0421b57b05090b326467bb5643fa9c3f7cbdc365ca4007814a9ad535e26  build/perf-repair-fresh/baseline/silver-normal/pokesoulsilver.3dsx
 bbe681b6c5a84ee7c4ce02fe76d2d1bc6e8c566485724d1e5081caeffc0149f3  build/perf-repair-fresh/baseline/silver-normal/pokesoulsilver.build-info.txt
+7330a4d65097c3eb81aea3219612822e8b5575f1447aecf9867e4cffa9c6bed6  build/perf-repair-fresh/baseline/silver-prof/pokesoulsilver-3ds.elf
+e845093fcc42db984722533815e0c385d53ec900ffe630deb7cf970ff16333ea  build/perf-repair-fresh/baseline/silver-prof/pokesoulsilver.3dsx
+9217fda05c2bfdd9be650d2c7508272738c6dda0ef625433b1863971bbbdfef1  build/perf-repair-fresh/baseline/silver-prof/pokesoulsilver.build-info.txt
 7a92444c02e2282ade008c88b1dea23f04a2adb7880cdd9a52a988db30353189  build/perf-repair-fresh/candidate/gold-normal/pokeheartgold-3ds.elf
 37df9fee0293d72d816210a60a3a78dbdcf9854f23b1b74ef365248d8d485e31  build/perf-repair-fresh/candidate/gold-normal/pokeheartgold.3dsx
 66328f2252b88bd5bbbb54ddcf3565bcd8f51d92fe7a495b0d12a313011c8b6a  build/perf-repair-fresh/candidate/gold-normal/pokeheartgold.build-info.txt
+5c240c59b9c9bebc48b0fe57a04a5b1189cdf260ffe1c846a1166258555a09fa  build/perf-repair-fresh/candidate/gold-prof/pokeheartgold-3ds.elf
+30cd9e0ac67b973e388c96781facc49e04fd64c0a051e57f2452d9184f31c6b0  build/perf-repair-fresh/candidate/gold-prof/pokeheartgold.3dsx
+ca6468eab659934da949dd89c530ef41096cf46a19871f06d0273ef22e43c612  build/perf-repair-fresh/candidate/gold-prof/pokeheartgold.build-info.txt
 75cc7fd571a45d82e07ebfe358d8420d61a7092a9e6e15123e28677fb823bb33  build/perf-repair-fresh/candidate/silver-normal/pokesoulsilver-3ds.elf
 1af78fc4f1742969e97f15c45a0370c14be4327973783451c9a0a3bc5cd26d66  build/perf-repair-fresh/candidate/silver-normal/pokesoulsilver.3dsx
 a2167a3318e5c704ea35d43fa940c9a6fc3ffcf6b9ce23a0a46275a576bdc29e  build/perf-repair-fresh/candidate/silver-normal/pokesoulsilver.build-info.txt
+3e38e8d738fac95f7c1f6e79c9446242799e2f72f936379a40e61e148d9f676a  build/perf-repair-fresh/candidate/silver-prof/pokesoulsilver-3ds.elf
+69300fd7301986fa9b91571affd53fdbdd3980e1a8f8d1ff9502c29a26e3e11a  build/perf-repair-fresh/candidate/silver-prof/pokesoulsilver.3dsx
+e58948eccc0eed69aaf226b4973d971b6c883c42a719d6eff0a2b4dc6edfbd08  build/perf-repair-fresh/candidate/silver-prof/pokesoulsilver.build-info.txt
