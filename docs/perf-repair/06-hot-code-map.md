@@ -61,8 +61,15 @@ cull `f88f16d21d934509` which exercises the moved BOX/POS/VEC code).
 ## Correctness tests
 
 `python tests/native/check_hotpaths.py --reference abb32f5` passes with the
-same output hashes as the baseline; `test_g3_diag.py`, `check_unbraced.py`,
-`check_format.py`, `check_headers.py` pass. No `__aeabi_*div*` / `.f64` was
+same output hashes as the baseline; `test_g3_diag.py`, `check_unbraced.py` and
+`check_headers.py` pass. The pinned clang-format 18.1.8 was found at
+`C:/Users/terezi/AppData/Local/Temp/opencode/clang312-venv/Scripts/clang-format.exe`
+and run with the repository `.clang-format`: the baseline already had 19
+layout violations in `kj_g3.c` (mainly the pre-existing 80-column `replay_timed`
+macro). The new `replay_exec` macro alignment was adjusted to the 100-column
+pinned style, leaving this change with **no new formatter violations** (17
+remain, all pre-existing). No `kj_g3*.c` line exceeds 100 columns.
+No `__aeabi_*div*` / `.f64` was
 introduced; the change adds only a direct `bl` on a rare opcode and removes
 instructions from the common switch body.
 
