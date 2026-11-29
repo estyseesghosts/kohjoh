@@ -13,7 +13,7 @@ fresh copy of the committed 109-patch decomp stack, and copied to stable paths.
 | --- | --- | --- | --- | --- |
 | Baseline | `b58cef26145af45a1e73241f915c237ff5b13fdb` (tag `perf-repair-baseline`) | HeartGold | `build/perf-repair-fresh/baseline/gold-normal/pokeheartgold.3dsx` | `.../pokeheartgold-3ds.elf` |
 | Baseline | same | SoulSilver | `build/perf-repair-fresh/baseline/silver-normal/pokesoulsilver.3dsx` | `.../pokesoulsilver-3ds.elf` |
-| Candidate | `8679f75d946ab9e8846f832e349f7bd207dc2c9d` (`main`, `perf-repair`) | HeartGold | `build/perf-repair-fresh/candidate/gold-normal/pokeheartgold.3dsx` | `.../pokeheartgold-3ds.elf` |
+| Candidate | `3d74565b17a36ce51fc8f80e266783772a491759` (`main`; adds the profile-only `same_words_key_miss` census) | HeartGold | `build/perf-repair-fresh/candidate/gold-normal/pokeheartgold.3dsx` | `.../pokeheartgold-3ds.elf` |
 | Candidate | same | SoulSilver | `build/perf-repair-fresh/candidate/silver-normal/pokesoulsilver.3dsx` | `.../pokesoulsilver-3ds.elf` |
 
 Each directory also contains its `.build-info.txt`. SHA-256 for all twelve
@@ -46,6 +46,19 @@ heavy field plus one lighter-field control. The normal build is the primary
 speed test; `HGSS_PROFILE=on` builds are attribution-only. Record the actual
 model — a New 3DS held at 268 MHz is a proxy, not an Old 3DS certificate.
 
-Profiled (`gold-prof`, `silver-prof`) variants for both packages are produced
-from the same worktrees and will be added to `fresh-binaries.sha256` when their
-builds finish; they are not needed to decide the cadence question.
+## What the profile variant decides
+
+The candidate profile build logs a new `[g3work]` line,
+`large lists with unchanged words but a missed key N`. It reuses the `memcmp`
+the engine already performs: `N` counts lists of at least 512 words whose
+command bytes were byte-identical to the recording but whose dependency key
+missed, so the geometry was rebuilt because state churned, not because the mesh
+changed. That is the concrete Phase B premise, tested against the real scene:
+
+- `N` large (and `block_hits` small) ⇒ identical static geometry is being
+  rebuilt for lighting/texgen reasons; static retention is justified.
+- `N` near zero ⇒ scenery genuinely changes each frame; do not build a cache.
+
+This is attribution, not timing. The normal A/B remains the timing decision.
+The four profile variants are in the same package (`{baseline,candidate}/{gold,silver}-prof/`)
+and are included in `fresh-binaries.sha256`.
