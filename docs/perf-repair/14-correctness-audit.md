@@ -118,3 +118,16 @@ gaps) are unchanged from the baseline and out of scope.
 ## Next bounded task
 
 Task 15 — final keep/revert decision and handoff, with explicit hardware caveat.
+
+## Template record
+
+- **Task / commit / exact source revision:** Task 14; source 59dcd5f (census fix) + docs 1bb945d.
+- **What actual work was avoided (not only a 'hit' counter):** None in the audit itself; the retained changes are the census and cold-path split.
+- **What state and resources remain live / why equivalent:** No new renderer path; no static cache; vertices remain object-space with per-frame palettes.
+- **Correctness tests and deterministic capture hashes:** check_hotpaths.py --reference abb32f5 PASS; test_g3_diag.py PASS both modes; unbraced/header checks PASS; check_format.py unavailable (clang-format 18.1.8 missing).
+- **Normal ELF hot-function sizes and memory high-water:** execute 0x105c; helper 0x5bc; fifo_words_impl 0x224c; no new allocation, memory high-water unchanged.
+- **LOTUS host-side workload comparison (not O3DS time):** 3,000-frame profiler run reached the field window; 90,508 calls / 3,754,882 words per 600 pictures; counts, not O3DS time.
+- **Real-device checkpoint result, if this is a checkpoint:** Not run; LOTUS only.
+- **New or remaining regression risks:** Runtime census overlap was found and fixed; no known rendering regression in the checks run.
+- **Decision: KEEP / REVERT / DEFER - and why:** KEEP - no known correctness regression; audio and full field sentinel set still unverified.
+- **Next bounded task:** Task 15 final results and hardware handoff.
