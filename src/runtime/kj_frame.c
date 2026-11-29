@@ -227,6 +227,11 @@ void kj_ds_take_profile(kj_ds_profile *out) {
     /* One 600-frame report: capture every counter, reset exactly once, then
      * format the immutable snapshot. */
     kj_g3_diag diag;
+#ifndef HGSS_PROFILE_OFF
+    /* The renderer collects one window per 600 submitted pictures; one
+     * H-blank walk runs per game frame, including skipped pictures. */
+    kj_g3_diag_note_window(s_hblank_walks, 600u);
+#endif
     kj_g3_diag_capture(&diag);
     kj_g3_diag_reset();
     kj_g3_diag_log(&diag);

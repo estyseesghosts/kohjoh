@@ -71,6 +71,26 @@ void kj_g3_diag_log(const kj_g3_diag *d) {
     NitroPort_Log("[dlplan] live command plans calls %lu words %lu "
                   "(decode work, not retained vertex hits)",
                   (unsigned long)d->plan_calls, (unsigned long)d->plan_words);
+    {
+        const kj_g3_work *w = &d->work;
+        const uint32_t frames = w->game_frames != 0u ? w->game_frames : 1u;
+        const uint32_t pictures = w->pictures != 0u ? w->pictures : 1u;
+        NitroPort_Log("[g3work] calls %lu words %lu (per game frame: calls %lu words %lu; "
+                      "per picture: calls %lu words %lu); "
+                      "paths live %lu never %lu state %lu block %lu plan %lu (verify %lu)",
+                      (unsigned long)w->calls, (unsigned long)w->words,
+                      (unsigned long)w->calls / frames, (unsigned long)w->words / frames,
+                      (unsigned long)w->calls / pictures, (unsigned long)w->words / pictures,
+                      (unsigned long)w->live_decodes, (unsigned long)w->never_decodes,
+                      (unsigned long)w->state_hits, (unsigned long)w->block_hits,
+                      (unsigned long)w->plan_calls, (unsigned long)w->verify_hits);
+        NitroPort_Log("[g3work] emitted verts %lu indices %lu; ops hot %lu replay %lu; "
+                      "block appends %lu cull skips %lu whole-list reuse %lu (counts, not time)",
+                      (unsigned long)w->emitted_verts, (unsigned long)w->emitted_indices,
+                      (unsigned long)w->hot_ops, (unsigned long)w->replay_ops,
+                      (unsigned long)w->block_appends, (unsigned long)w->block_cull_skips,
+                      (unsigned long)w->whole_list_reuse);
+    }
 #ifdef KJ_G3_CULL
     NitroPort_Log("[g3cull] retained blocks tested %lu culled %lu (vertices %lu triangles %lu not "
                   "copied or drawn)",
