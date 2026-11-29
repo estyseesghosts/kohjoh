@@ -60,6 +60,9 @@ static uint32_t s_captured_scenes, s_discarded_scenes;
 static uint64_t s_discarded_vertices, s_discarded_indices;
 static uint32_t s_dl_why[6], s_dl_cov[DLC_COUNT];
 static uint32_t s_arena_bytes, s_store_flushes;
+#ifndef HGSS_PROFILE_OFF
+static kj_g3_work s_work;
+#endif
 
 uint32_t kj_g3_dl_store_used(void) { return s_arena_bytes; }
 uint32_t kj_g3_dl_store_flushes(void) { return s_store_flushes; }
@@ -118,6 +121,23 @@ static void fill_window(unsigned seed) {
     s_dl_key_logs = 15u + seed;
     s_dl_plan_calls = 16u + seed;
     s_dl_plan_words = 17u + seed;
+    s_work.calls = 1800u + seed;
+    s_work.words = 2400u + seed;
+    s_work.live_decodes = 1786u; /* 1786 + 2 + 3 + 4 + 5 = 1800 terminal paths */
+    s_work.never_decodes = 2u;
+    s_work.state_hits = 3u;
+    s_work.block_hits = 4u;
+    s_work.plan_calls = 5u;
+    s_work.verify_hits = 6u;
+    s_work.emitted_verts = 300u;
+    s_work.emitted_indices = 600u;
+    s_work.hot_ops = 30u;
+    s_work.replay_ops = 40u;
+    s_work.block_appends = 7u;
+    s_work.block_cull_skips = 8u;
+    s_work.whole_list_reuse = 9u;
+    s_work.game_frames = 800u;
+    s_work.pictures = 600u;
 #ifdef KJ_G3_CULL
     s_cull_tests = 18u + seed;
     s_cull_blocks = 19u + seed;
@@ -154,6 +174,13 @@ int main(void) {
     assert(first.profile_overflow == 3u && first.profile_omitted_ticks == 50u);
     assert(first.layout_checks == 11u && first.key_logs == 15u);
     assert(first.plan_calls == 16u && first.plan_words == 17u);
+    /* Mutually exclusive terminal paths: live + never + state + block + plan
+     * is the whole window (verify is a subset of the decoded-live work). */
+    assert(first.work.calls == 1800u && first.work.words == 2400u);
+    assert(first.work.live_decodes + first.work.never_decodes + first.work.state_hits +
+               first.work.block_hits + first.work.plan_calls == first.work.calls);
+    assert(first.work.emitted_verts == 300u && first.work.emitted_indices == 600u);
+    assert(first.work.game_frames == 800u && first.work.pictures == 600u);
 #ifdef KJ_G3_CULL
     assert(first.cull_tests == 18u && first.cull_blocks == 19u);
 #endif
@@ -171,6 +198,8 @@ int main(void) {
     assert(s_coarse_n == 0u && s_coarse_total == 0u && s_dl_profile[0].samples == 0u);
     assert(s_dl_profile[1].samples == 0u && s_dl_layout_checks == 0u);
     assert(s_captured_scenes == 0u && s_skipped_producers == 0u);
+    assert(s_work.calls == 0u && s_work.emitted_verts == 0u);
+    assert(s_work.game_frames == 0u && s_work.pictures == 0u);
 #endif
 
     /* Two consecutive windows are independent. */
@@ -191,10 +220,14 @@ int main(void) {
     assert(count("[dlwhy]") == 0u);
     assert(count("[dlcov]") == 0u);
     assert(count("[g3sample]") == 0u);
+    assert(count("[g3work]") == 0u);
 #else
     assert(count("[dlwhy]") == 1u);
     assert(count("[dlcov]") == 2u);
     assert(count("[g3sample]") == 1u);
+    assert(count("[g3work]") == 2u);
+    assert(strstr(s_log, "per game frame: calls 2 words 3") != NULL);
+    assert(strstr(s_log, "per picture: calls 3 words 4") != NULL);
     assert(strstr(s_log, "flushes 2") != NULL);
     assert(strstr(s_log, "samples 7") != NULL);
     assert(strstr(s_log, "copied or drawn") != NULL);

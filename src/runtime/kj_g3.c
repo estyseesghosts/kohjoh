@@ -55,6 +55,9 @@ extern unsigned char NitroPort_IoReg[];
 #define dl_profile_report() kj_g3_diag_reset()
 
 #ifndef HGSS_PROFILE_OFF
+/* Work census: declared before the hot helpers that increment it. Compile-time
+ * gated so a normal build has no branches or storage for it. */
+static kj_g3_work s_work;
 static bool s_coarse_sample;
 static uint32_t s_sample_normals, s_sample_shade_misses;
 static uint64_t s_coarse_layout;
@@ -93,8 +96,16 @@ static uint32_t s_replay_calls, s_replay_execs;
 #ifndef KJ_G3_REPLAY_DIAG
 #define replay_timed(stage, counter, call) do { (call); } while (0)
 #endif
+#ifndef HGSS_PROFILE_OFF
+#define replay_exec(op, p)                                                       \
+    do {                                                                         \
+        ++s_work.replay_ops;                                                     \
+        replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p));  \
+    } while (0)
+#else
 #define replay_exec(op, p) \
     replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, execute(op, p))
+#endif
 #define replay_apply(st) \
     replay_timed(REPLAY_STAGE_STATE, s_replay_state_ticks, dl_state_apply(st))
 
@@ -1915,6 +1926,9 @@ done:
  * 1.1 up to 16 KiB, 5.6 from 32 KiB). With the fast path inlined into
  * each opcode and both decode branches this function was 14.6 KiB. */
 static inline __attribute__((always_inline)) void hot_command(unsigned op, const uint32_t *p) {
+#ifndef HGSS_PROFILE_OFF
+    ++s_work.hot_ops;
+#endif
     /* Zero-parameter commands may point one past the end of a FIFO list. */
     const uint32_t v = op >= 0x20 && op <= 0x28 ? p[0] : 0;
     switch (op) {
@@ -2842,6 +2856,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
                 ++s_cull_blocks;
                 s_cull_verts += b->nverts;
                 s_cull_tris += b->nidx / 3u;
+                ++s_work.block_cull_skips;
 #endif
                 continue;
             }
@@ -2850,6 +2865,11 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
                 ++s_buf[s_build].frame.dropped_verts;
                 continue;
             }
+#ifndef HGSS_PROFILE_OFF
+            ++s_work.block_appends;
+            s_work.emitted_verts += b->nverts;
+            s_work.emitted_indices += b->nidx;
+#endif
             last_block_v0 = v0;
             last_block_rel = b->first_vert;
         } else {
@@ -2861,6 +2881,9 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
         /* Every command was replayed. No vertex-data operations were baked
          * into blocks, so retain the live command results, including colour,
          * tests and primitive state, rather than a previous entry's exit. */
+#ifndef HGSS_PROFILE_OFF
+        ++s_work.whole_list_reuse;
+#endif
         return;
     }
 #ifdef KJ_G3_REPLAY_DIAG
@@ -3271,6 +3294,7 @@ static void dl_verify(const dl_entry *e, const frame_buf *fb) {
     } else {
 #ifndef HGSS_PROFILE_OFF
         ++s_dl_hits;
+        ++s_work.verify_hits;
 #endif
     }
 }
@@ -3510,6 +3534,8 @@ static void vertex_plan(dl_entry *e, const uint32_t *words, size_t count) {
     }
     e->last_frame = s_stats.swaps;
 #ifndef HGSS_PROFILE_OFF
+    ++s_work.plan_calls;
+    s_work.plan_hits += hit;
     s_dl_hits += hit;
     s_dl_misses += !hit;
     s_dl_cov[hit ? DLC_HIT : DLC_NEW] += (uint32_t)count;
@@ -3543,6 +3569,9 @@ static void vertex_plan(dl_entry *e, const uint32_t *words, size_t count) {
     for (uint32_t k = 0; k < e->nevents; ++k) {
         uint32_t event = e->events[k];
         if (event & DL_EV_BLOCK) {
+#ifndef HGSS_PROFILE_OFF
+            ++s_work.emitted_verts;
+#endif
             memcpy(s_coord, e->coords[event & ~DL_EV_BLOCK], sizeof(s_coord));
             if (!fast_vertex()) {
                 submit_vertex();
@@ -3564,6 +3593,8 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
 #ifndef HGSS_PROFILE_OFF
     s_fifo_words += (u32)count;
+    ++s_work.calls;
+    s_work.words += (uint32_t)count;
 #endif
     if (s_param_count[0x16] == 0) {
         build_param_table();
@@ -3576,6 +3607,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     if (count < DL_MIN_WORDS || count > 0xFFFFFu || s_in_begin || s_fifo_need > 0 || s_rec.active) {
 #ifndef HGSS_PROFILE_OFF
         s_dl_cov[DLC_SHORT] += (uint32_t)count;
+        ++s_work.live_decodes;
 #endif
         if (count < DL_MIN_WORDS) {
 #ifndef HGSS_PROFILE_OFF
@@ -3602,6 +3634,9 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
      * multiplication below are already bounded. */
     dl_entry *e = dl_slot(words, (uint32_t)count);
     if (e == NULL) {
+#ifndef HGSS_PROFILE_OFF
+        ++s_work.live_decodes;
+#endif
         decode_words(words, count);
         return;
     }
@@ -3640,6 +3675,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
         dl_state_replay(e, words, count);
 #ifndef HGSS_PROFILE_OFF
         ++s_dl_hits;
+        ++s_work.state_hits;
         s_dl_cov[DLC_HIT] += (uint32_t)count;
 #endif
         return;
@@ -3653,6 +3689,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
 #ifndef HGSS_PROFILE_OFF
         ++s_dl_uncacheable;
+        ++s_work.never_decodes;
         s_sample_reject |= e->reject_mask;
 #endif
         dl_decode_never(e, words, count);
@@ -3696,6 +3733,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
 #ifndef HGSS_PROFILE_OFF
         ++s_dl_uncacheable;
+        ++s_work.never_decodes;
         s_sample_reject |= e->reject_mask;
 #endif
         dl_decode_never(e, words, count);
@@ -3738,6 +3776,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             dl_replay(e, words);
 #ifndef HGSS_PROFILE_OFF
             ++s_dl_hits;
+            ++s_work.block_hits;
 #endif
 #ifndef HGSS_PROFILE_OFF
             s_dl_cov[DLC_HIT] += (uint32_t)count;
@@ -3749,6 +3788,9 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 
     if (!s_capture_scene) {
         /* State/tests/counts still run; never record unwritten GPU vertices. */
+#ifndef HGSS_PROFILE_OFF
+        ++s_work.live_decodes;
+#endif
         decode_words(words, count);
         return;
     }
@@ -3801,6 +3843,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     }
 #ifndef HGSS_PROFILE_OFF
     ++s_dl_misses;
+    ++s_work.live_decodes;
 #endif
     if (e->recorded && !verify) {
         dl_drop_recording(e);
@@ -4044,6 +4087,7 @@ void kj_g3_diag_capture(kj_g3_diag *out) {
     out->key_logs = s_dl_key_logs;
     out->plan_calls = s_dl_plan_calls;
     out->plan_words = s_dl_plan_words;
+    out->work = s_work;
 #ifdef KJ_G3_CULL
     out->cull_tests = s_cull_tests;
     out->cull_blocks = s_cull_blocks;
@@ -4078,6 +4122,7 @@ void kj_g3_diag_reset(void) {
     s_dl_layout_generic = s_dl_layout_rebuilds = 0;
     s_dl_key_logs = 0;
     s_dl_plan_calls = s_dl_plan_words = 0;
+    memset(&s_work, 0, sizeof(s_work));
 #ifdef KJ_G3_CULL
     s_cull_tests = s_cull_blocks = s_cull_verts = s_cull_tris = 0;
 #endif
@@ -4091,6 +4136,13 @@ void kj_g3_diag_reset(void) {
     s_dl_hits = s_dl_misses = s_dl_uncacheable = 0;
     kj_g3_dl_store_reset_flushes();
 }
+
+#ifndef HGSS_PROFILE_OFF
+void kj_g3_diag_note_window(uint32_t game_frames, uint32_t pictures) {
+    s_work.game_frames = game_frames;
+    s_work.pictures = pictures;
+}
+#endif
 
 void kj_g3_take_profile(uint32_t *fifo_calls, uint32_t *fifo_words, uint32_t *direct_words,
                         uint32_t *verts) {

@@ -66,6 +66,23 @@ enum {
  *   why[6]                      unrecordable reasons (counts)
  *   cov[DLC_COUNT]              word coverage per bypass/hit category (words)
  */
+/* Mutually exclusive work census. Compiled out with HGSS_PROFILE_OFF: a normal
+ * build has neither the counters, the branches nor the storage. `calls` is
+ * split by the terminal path of one FIFO call; `verify_hits` is a subset of
+ * `block_hits` when KJ_DL_VERIFY is built. The two denominators are supplied
+ * once per reporting window, never measured inside the hot loop. */
+#ifndef HGSS_PROFILE_OFF
+typedef struct kj_g3_work {
+    uint32_t calls, words;
+    uint32_t live_decodes, never_decodes, state_hits, block_hits, plan_calls, plan_hits;
+    uint32_t verify_hits;
+    uint32_t emitted_verts, emitted_indices;
+    uint32_t hot_ops, replay_ops;
+    uint32_t block_appends, block_cull_skips, whole_list_reuse;
+    uint32_t game_frames, pictures;
+} kj_g3_work;
+#endif
+
 typedef struct kj_g3_diag {
     uint32_t dl_hits, dl_misses, dl_uncacheable, dl_bytes, flushes;
     uint32_t sample_n;
@@ -87,12 +104,22 @@ typedef struct kj_g3_diag {
     uint64_t discarded_vertices, discarded_indices;
     uint32_t why[6];
     uint32_t cov[DLC_COUNT];
+#ifndef HGSS_PROFILE_OFF
+    kj_g3_work work;
+#endif
 } kj_g3_diag;
 
 /* Implemented in kj_g3.c, where the incremented counters live. Capture only
  * copies; reset only zeroes. Neither logs. */
 void kj_g3_diag_capture(kj_g3_diag *out);
 void kj_g3_diag_reset(void);
+
+/* Supplies the two denominators for the g3work line once per window, before
+ * capture. game_frames is the H-blank walk count; pictures is the fixed
+ * 600-submission reporting window. Never called from the hot path. */
+#ifndef HGSS_PROFILE_OFF
+void kj_g3_diag_note_window(uint32_t game_frames, uint32_t pictures);
+#endif
 
 /* Implemented in kj_g3_diag.c. Formats an already captured snapshot; never
  * reads or resets a live counter. */

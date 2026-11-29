@@ -1,0 +1,18 @@
+# Task 01 clean baseline manifest
+# Source: b58cef26145af45a1e73241f915c237ff5b13fdb (tag perf-repair-baseline, clean tree)
+# Built sequentially with tools/game/build_variants.py; logs build/kj-<variant>-build.log
+# have no "error:" or "vendored library build failed"; build-info says dirty: no.
+# The old ce513d3 binaries are preserved separately under
+# build/perf-repair-evidence/rollback-ce513d3/ and are NOT part of this manifest.
+7e069842bfb6e06b342e32a29ee8b9ccb5dc99e6edb13910045e34d50df8c12f  build/kj-gold-normal/pokeheartgold-3ds.elf
+9809ba5a154a88b28c3ccc9a0f60027ca49cade70198ee3bf11ed6e953db862c  build/kj-gold-normal/pokeheartgold.3dsx
+475f9dceb40628529ca91f3b3234c8b29da9247dc25f4ee072fe941443a9ff99  build/kj-gold-normal/pokeheartgold.build-info.txt
+3802a3566f44a86703f30fe3067424f09a00441bfb578c3d12256a4d01e997f8  build/kj-gold-prof/pokeheartgold-3ds.elf
+698f189b2c35623bfe9611ca14adda2784b19d328cd2afa1b710381c692cc355  build/kj-gold-prof/pokeheartgold.3dsx
+c7606d4fda02736ca92cc091bfff8a421b6f6bbdf1c6fd89530be0c05b99d46d  build/kj-gold-prof/pokeheartgold.build-info.txt
+a2d69923ade2d5901aec010943956091e297b65c3c3a4d179e389795d1af79c4  build/kj-silver-normal/pokesoulsilver-3ds.elf
+2520a0421b57b05090b326467bb5643fa9c3f7cbdc365ca4007814a9ad535e26  build/kj-silver-normal/pokesoulsilver.3dsx
+b6fbae83194f22b2f66d708c128534dd3ce292b985d3f97abfa247542c2425ec  build/kj-silver-normal/pokesoulsilver.build-info.txt
+c1424cb3d11f40b823c8874d301f37ad18f6a1ca00050dc7810b50a210517a5e  build/kj-silver-prof/pokesoulsilver-3ds.elf
+e845093fcc42db984722533815e0c385d53ec900ffe630deb7cf970ff16333ea  build/kj-silver-prof/pokesoulsilver.3dsx
+d5ff9b7f2edd41286368818101cb9949d88bf2b755e9ab82b96af7dbdcd46d72  build/kj-silver-prof/pokesoulsilver.build-info.txt
