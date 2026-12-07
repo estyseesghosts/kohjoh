@@ -144,6 +144,10 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     run([*common,f'-DSOURCE="{source.as_posix()}"',root/'tests/native/g3_diff.c','-o',exe])
     assert run([exe])==results[1], 'profiled geometry changed output'
     print('PASS g3: sampled attribution, nested totals, table overflow/reset, unchanged output',flush=True)
+    exe=tmp/'g3_opprofile.exe'
+    run([*common,'-DKJ_G3_PROFILE',f'-DSOURCE="{source.as_posix()}"',root/'tests/native/g3_diff.c','-o',exe])
+    assert run([exe])==results[1], 'KJ_G3_PROFILE opcode wrapper changed output'
+    print('PASS g3: KJ_G3_PROFILE opcode-profile wrapper leaves output unchanged',flush=True)
     for fixture in ('matrix_diff', 'dl_dependencies_test'):
         hashes=[]
         for variant,source in [('before',tmp/'g3_before.c'),('after',root/'src/runtime/kj_g3.c')]:

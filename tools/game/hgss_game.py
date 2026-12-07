@@ -1129,6 +1129,12 @@ def experiment_build_id(short: str, dirty: bool) -> str:
     # their first line, and a timing claim would be unattributable.
     if profile_mode() == "profile":
         tag += "-prof"
+    # The per-opcode profile variant must not be confusable with the
+    # standard prof binary on the SD card (hot-path Defect 4): its log
+    # banner carries -g3prof, and [g3prof] lines must be present before
+    # a run is interpreted as that variant.
+    if any(d.split("=", 1)[0] == "KJ_G3_PROFILE" for d in EXTRA_DEFINES):
+        tag += "-g3prof"
     return tag
 
 
