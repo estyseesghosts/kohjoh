@@ -63,10 +63,12 @@ uint64_t kj_perf_now(void) {
  * more than the stage is worth on every frame. The stride advances once
  * per game frame in record_game_logic (called by both publish_end and
  * present_skipped), and the latch records whether this frame sampled, for
- * publish_end to tag the window slot. The stride is a PRNG (top nibble --
- * xorshift low bits alias with periodic frame cycles, measured as +1.6 ms
- * of sampled-frame logic bias in LOTUS for both serial%16 and low-bit
- * strides), like the coarse FIFO sampler in kj_g3.c. */
+ * publish_end to tag the window slot. The stride is a PRNG tested on its
+ * top nibble (xorshift low bits are weak), like the coarse FIFO sampler in
+ * kj_g3.c, so the sample cannot lock to periodic frame cycles. Sampled
+ * frames necessarily carry the full tick-read overhead the other 15/16
+ * skip -- that overhead, not sampling bias, is what the gate removes from
+ * unsampled frames' logic time (LOTUS A/B, hot-path results). */
 static uint32_t s_capture_seq = 0x6d2b79f5u;
 static bool s_capture_sampled_frame = true;
 static bool s_frame_capture_sampled;
