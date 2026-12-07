@@ -1,5 +1,23 @@
 # Project status
 
+2026-12-07: hot-path defects 1–10 executed from `kohjoh-hot-path-00.md`
+(see [hot-path-00-results.md](hot-path-00-results.md)): texcoord-regen
+skip on full hits, `key_misses` no longer reset by publish hits,
+1/16-frame PRNG-sampled capture timing, whole-list cull shortcut from
+recorded vertex snapshots, COLOR/NORMAL/TEXCOORD/BEGIN/END fast
+dispatch via shared helpers, publish and vblank sub-stage timers, and
+windowed main-thread PMU — each host-gate bit-identical and committed
+separately. LOTUS frozen-protocol A/B (warp spawn + static segment +
+street walk, committed as `tests/inputs/goldenrod-static-walk.txt`):
+logic p50 −15…−18% in field windows (mostly Defect 3's tick-read
+removal in prof builds), sampled capture −0.6…−2.8%, final frames
+visually identical; ARM prof/normal builds clean and hot functions
+shrank (`execute` 4464→4060 B). Defect 7 (matrix memoization) is
+deferred by its own condition on a hardware `[g3prof]` ranking, and
+the Defect 4 variant run + all hardware comparisons remain pending
+the owner's O3DS session — see the results doc for commands. No O3DS
+measurement is claimed.
+
 2026-11-28/29: bounded performance repair (`perf-repair` from `abb32f5`).
 Added a compile-time-gated G3 work census that classifies display-list hits by
 actual work (state snapshot, retained blocks, vertex plan, live decode) instead

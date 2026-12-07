@@ -1,0 +1,35 @@
+# Hot-path LOTUS protocol (docs/hot-path-00-results.md): skip intro/title,
+# Continue into Goldenrod (warp-spawn save), then a static-camera segment
+# (idle + field menu open/close -- the static-texm case Defect 1 needs),
+# then scripted street-walk loops with B held (camera moving).
+# Frames are DS V-blanks (script.c). The LOTUS MCP equivalent drove the
+# same phases by guest-frame targets: boot taps to f5400, idle to f6000,
+# X (menu) f6000-f6240, B close f6240-f6480, walk 8 x 480f from f6480.
+every: 10
+0 -
+300 START
+310 START
+320 START
+330 START
+340 START
+350 START
+400 START
+410 START
+420 START
+430 START
+440 START
+450 START
+1800 A
+1820 A
+1840 A
+2000-3200 -
+3200-3320 X
+3560-3680 B
+4000-4960 LEFT B
+4960-5920 DOWN B
+5920-6880 RIGHT B
+6880-7840 UP B
+7840-8800 LEFT B
+8800-9760 DOWN B
+9760-10720 RIGHT B
+10720-11680 UP B
