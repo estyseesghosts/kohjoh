@@ -60,16 +60,20 @@ uint64_t kj_perf_now(void) {
 
 /* CAPTURE is sampled on 1/16 of game frames (hot-path Defect 3): at ~552
  * FIFO calls per hardware frame, two tick reads per outermost call cost
- * more than the stage is worth on every frame. The serial advances once
+ * more than the stage is worth on every frame. The stride advances once
  * per game frame in record_game_logic (called by both publish_end and
  * present_skipped), and the latch records whether this frame sampled, for
- * publish_end to tag the window slot. */
-static uint32_t s_capture_serial;
+ * publish_end to tag the window slot. The stride is a PRNG, like the
+ * coarse FIFO sampler in kj_g3.c: a serial%16 gate aliasing with the
+ * game's periodic frame cycles measured +1.6 ms of logic on sampled
+ * frames in LOTUS, biasing every sampled percentile. */
+static uint32_t s_capture_seq = 0x6d2b79f5u;
+static bool s_capture_sampled_frame = true;
 static bool s_frame_capture_sampled;
 static bool s_capture_in_window[WINDOW];
 
 bool kj_perf_capture_sampled(void) {
-    s_frame_capture_sampled = (s_capture_serial % 16u) == 0;
+    s_frame_capture_sampled = s_capture_sampled_frame;
     return s_frame_capture_sampled;
 }
 
@@ -106,7 +110,10 @@ static int cmp_u32(const void *a, const void *b) {
 
 /* This window counts every game frame, including skipped pictures. */
 static void record_game_logic(void) {
-    ++s_capture_serial;
+    s_capture_seq ^= s_capture_seq << 13;
+    s_capture_seq ^= s_capture_seq >> 17;
+    s_capture_seq ^= s_capture_seq << 5;
+    s_capture_sampled_frame = (s_capture_seq & 15u) == 0;
     s_game_logic[s_game_n] = s_frame_stage[KJ_PERF_LOGIC];
     s_game_active[s_game_n] = s_frame_stage[KJ_PERF_LOGIC] + s_frame_stage[KJ_PERF_PUBLISH];
     ++s_game_n;

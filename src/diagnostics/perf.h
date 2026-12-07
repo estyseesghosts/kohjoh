@@ -55,10 +55,10 @@ void kj_perf_publish_end(uint32_t game_frame);
 void kj_perf_present_skipped(uint32_t game_frame);
 uint64_t kj_perf_now(void);
 void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks);
-/* CAPTURE timing gate (hot-path Defect 3): true on 1/16 of game frames,
- * stable within a frame; the serial advances in record_game_logic, which
- * both the publish and present-skipped paths share, so skipped pictures
- * advance the stride exactly like published ones. */
+/* CAPTURE timing gate (hot-path Defect 3): true on a PRNG-strided 1/16
+ * of game frames, stable within a frame; the stride advances in
+ * record_game_logic, which both the publish and present-skipped paths
+ * share, so skipped pictures advance it exactly like published ones. */
 bool kj_perf_capture_sampled(void);
 
 #else
