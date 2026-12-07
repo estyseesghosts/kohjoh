@@ -72,6 +72,7 @@ enum {
     PS_PLTT = 1u << 18,
     PS_VP = 1u << 19,
     PS_COLOR = 1u << 20,
+    PS_LIVE_ATTR = 1u << 21, /* vertex-list snaps only: BEGIN applied attr */
 };
 
 typedef struct dl_state {
@@ -86,6 +87,7 @@ typedef struct dl_state {
     bool use_shininess;
     uint32_t shininess[32];
     uint32_t attr_pending, tex_param, tex_pltt, viewport;
+    uint32_t attr; /* live polygon attr, for PS_LIVE_ATTR vertex snaps */
 } dl_state;
 
 typedef struct dl_entry {
@@ -136,8 +138,10 @@ typedef struct dl_entry {
     uint16_t *idx;
     uint32_t nidx;
     uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
+    uint32_t cap_snap;
     uint32_t last_frame;
     dl_state *snap; /* pure state list: its final state (arena) */
+    bool vertex_snap; /* snap holds a vertex list's written-groups end state */
 } dl_entry;
 
 /* The store is the only owner of the bump arena relationship. These mirror
