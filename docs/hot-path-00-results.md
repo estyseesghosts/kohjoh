@@ -61,13 +61,34 @@ HGSS_PROFILE=on python3 tools/game/hgss_game.py --game heartgold --target 3ds \
 - The gate compiles `g3_diff` with `KJ_G3_PROFILE` and requires the
   same hash (`check_hotpaths.py`), so the wrapper is output-clean in
   cached/verify/profile modes before its numbers are trusted.
-- Commit `2a803a6`. Extract the top-10 with e.g.
-  `grep '\[g3prof\]' hg-*.log | sort -t' ' -k8 ...` per the log format
+- Commit `2a803a6`. Extract the top-10 from a hardware log with e.g.
+  `grep '\[g3prof\]' hg-*.log` per the format
   (`op %02x calls … ticks … (…/call)`), ranking by ticks; absolutes are
-  wrapper-inflated — ranking only. **No hardware run was available in
-  this session**, so no top-10 table is claimed here; the command
-  above plus the two presence checks are the deliverable that can be
-  executed by the console owner. Defect 7 below keys off this table.
+  wrapper-inflated — ranking only.
+- LOTUS run of the variant (CITnLO, same protocol; banner verified
+  `53eb953-dirty-prof-g3prof` in the guest log, so the stamp check
+  works end-to-end). Aggregate ticks over the run's printed windows
+  (wrapper overhead ≈370 ticks/call visible on trivial ops — subtract
+  mentally; **emulator instruction model, not the hardware table**):
+
+  | op | meaning | ticks | calls | ticks/call |
+  | --- | --- | --- | --- | --- |
+  | 0x40 | BEGIN | 563.7M | 1,426,191 | 395 |
+  | 0x41 | END | 532.3M | 1,426,193 | 373 |
+  | 0x1B | MTX_SCALE | 271.4M | 562,570 | 482 |
+  | 0x70 | BOX_TEST | 269.8M | 84,396 | 3197 |
+  | 0x19 | MTX_MULT_4x3 | 156.7M | 164,468 | 952 |
+  | 0x2A | TEXIMAGE_PARAM | 154.8M | 404,260 | 382 |
+  | 0x29 | ATTR_PEND | 125.8M | 334,531 | 376 |
+  | 0x30 | DIFAMB | 107.5M | 247,561 | 434 |
+  | 0x31 | SPEEMI | 97.3M | 247,561 | 393 |
+  | 0x2B | PLTT_BASE | 94.6M | 245,708 | 385 |
+
+  BEGIN/END rank is wrapper overhead × call count (replay state
+  events); BOX_TEST is the heaviest real work per call; matrix ops
+  (SCALE, MULT_4x3, plus POP/PUSH just below the table) rank high in
+  the emulator too. The hardware top-10 from the command above is
+  still the owner's to run — no hardware table is claimed.
 
 ## Defect 10: main-thread PMU — built; hardware pending
 
@@ -166,8 +187,12 @@ HGSS_PROFILE=on python3 tools/game/hgss_game.py --game heartgold --target 3ds \
 The plan conditions this on Defect 4 ranking matrix ops top-5 by ticks
 **on hardware**. No hardware `[g3prof]` data exists yet (see Defect 4
 above), so the trigger is unmeasured and the cache is not implemented
-— per the coffeepot guide, no unmeasured optimization. When the
-owner's g3prof run lands: if matrix ops (0x16–0x1C) rank top-5,
+— per the coffeepot guide, no unmeasured optimization. The LOTUS
+variant run ranks MTX_SCALE #3 and MTX_MULT_4x3 #5 by aggregate ticks
+in the emulator's instruction model, so the hardware run will very
+likely confirm the trigger — but the plan's condition is the hardware
+table, and it stays deferred until that exists. When the owner's
+g3prof run lands: if matrix ops (0x16–0x1C) rank top-5,
 implement the epoch-stamped direct-mapped product cache beside the
 matrix helpers, with the epoch bumped on every stack mutation
 including `dl_state_apply` snapshot restores, effective-source-matrix
