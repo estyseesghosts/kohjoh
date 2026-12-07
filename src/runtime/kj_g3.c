@@ -1505,46 +1505,6 @@ static void set_color_word(uint32_t v) {
     update_color_rgba();
 }
 
-static void set_normal_word(uint32_t v) {
-    if ((s_tex_param >> 30) == 2) {
-        const int32_t src[3] = {sign_bits(v, 10) * 8, sign_bits(v >> 10, 10) * 8,
-                                sign_bits(v >> 20, 10) * 8};
-        s_texgen_pending[0] = src[0];
-        s_texgen_pending[1] = src[1];
-        s_texgen_pending[2] = src[2];
-        s_texgen_pending[3] = s_texcoord_raw[0];
-        s_texgen_pending[4] = s_texcoord_raw[1];
-        s_texgen_pending[5] = 2;
-        if (s_rec.active) {
-            s_rec.texgen_pending = true;
-        }
-        texgen(src, 2);
-    }
-    if (s_attr & 0xF) {
-        normal_color(v);
-    }
-}
-
-static void set_texcoord_word(uint32_t v) {
-    s_texcoord_raw[0] = sign_bits(v, 16);
-    s_texcoord_raw[1] = sign_bits(v >> 16, 16);
-    s_texgen_pending[0] = s_texcoord_raw[0];
-    s_texgen_pending[1] = s_texcoord_raw[1];
-    s_texgen_pending[2] = 0;
-    s_texgen_pending[3] = s_texcoord_raw[0];
-    s_texgen_pending[4] = s_texcoord_raw[1];
-    s_texgen_pending[5] = (s_tex_param >> 30) == 1 ? 1 : 0;
-    if (s_rec.active) {
-        s_rec.texgen_pending = true;
-    }
-    if ((s_tex_param >> 30) == 1) {
-        texgen(s_texcoord_raw, 1);
-    } else {
-        s_texcoord[0] = s_texcoord_raw[0];
-        s_texcoord[1] = s_texcoord_raw[1];
-    }
-}
-
 static void begin_primitive_word(uint32_t v) {
     if (s_attr != s_attr_pending) {
         if ((s_attr ^ s_attr_pending) & 0xFu) {
@@ -1658,10 +1618,42 @@ static void execute_body(unsigned op, const uint32_t *p) {
         set_color_word(p[0]);
         break;
     case 0x21:
-        set_normal_word(p[0]);
+        if ((s_tex_param >> 30) == 2) {
+            const int32_t src[3] = {sign_bits(p[0], 10) * 8, sign_bits(p[0] >> 10, 10) * 8,
+                                    sign_bits(p[0] >> 20, 10) * 8};
+            s_texgen_pending[0] = src[0];
+            s_texgen_pending[1] = src[1];
+            s_texgen_pending[2] = src[2];
+            s_texgen_pending[3] = s_texcoord_raw[0];
+            s_texgen_pending[4] = s_texcoord_raw[1];
+            s_texgen_pending[5] = 2;
+            if (s_rec.active) {
+                s_rec.texgen_pending = true;
+            }
+            texgen(src, 2);
+        }
+        if (s_attr & 0xF) {
+            normal_color(p[0]);
+        }
         break;
     case 0x22:
-        set_texcoord_word(p[0]);
+        s_texcoord_raw[0] = sign_bits(p[0], 16);
+        s_texcoord_raw[1] = sign_bits(p[0] >> 16, 16);
+        s_texgen_pending[0] = s_texcoord_raw[0];
+        s_texgen_pending[1] = s_texcoord_raw[1];
+        s_texgen_pending[2] = 0;
+        s_texgen_pending[3] = s_texcoord_raw[0];
+        s_texgen_pending[4] = s_texcoord_raw[1];
+        s_texgen_pending[5] = (s_tex_param >> 30) == 1 ? 1 : 0;
+        if (s_rec.active) {
+            s_rec.texgen_pending = true;
+        }
+        if ((s_tex_param >> 30) == 1) {
+            texgen(s_texcoord_raw, 1);
+        } else {
+            s_texcoord[0] = s_texcoord_raw[0];
+            s_texcoord[1] = s_texcoord_raw[1];
+        }
         break;
     case 0x23:
         s_coord[0] = (int16_t)sign_bits(p[0], 16);
@@ -2073,10 +2065,14 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
         set_color_word(v);
         return;
     case 0x22:
-        if (s_rec.active) {
+        /* Baseline inline shape kept deliberately: routing every
+         * TEXCOORD through an outlined helper grew the decode loop and
+         * regressed the release build on hardware (hg-04 audit). */
+        if ((s_tex_param >> 30) != 0) {
             break;
         }
-        set_texcoord_word(v);
+        s_texcoord[0] = s_texcoord_raw[0] = (int16_t)v;
+        s_texcoord[1] = s_texcoord_raw[1] = (int16_t)(v >> 16);
         return;
     case 0x23:
         s_coord[0] = (int16_t)v;
@@ -2105,11 +2101,13 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
         s_coord[1] = (int16_t)(s_coord[1] + sign_bits(v >> 10, 10));
         s_coord[2] = (int16_t)(s_coord[2] + sign_bits(v >> 20, 10));
         goto vertex;
-    case 0x21: /* NORMAL, all texgen modes via the shared helper */
-        if (s_rec.active) {
+    case 0x21: /* NORMAL without normal texgen (baseline inline shape, see 0x22) */
+        if ((s_tex_param >> 30) == 2) {
             break;
         }
-        set_normal_word(v);
+        if (s_attr & 0xF) {
+            normal_color(v);
+        }
         return;
     case 0x40:
         if (s_rec.active) {
