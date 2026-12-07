@@ -3810,6 +3810,16 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
             }
         }
+        if (!s_in_begin && s_fifo_need == 0 && !s_rec.active && count != 0 &&
+            (words[0] & 0xFFu) != 0 && (words[0] >> 8) == 0 &&
+            s_param_count[words[0] & 0xFFu] == count - 1) {
+            /* Single complete command (box tests, matrix ops): dispatch
+             * directly, skipping the generic decode walk. Recording is
+             * excluded above, so no rec_command hooks are bypassed, and
+             * the counters above keep the census identical. */
+            hot_command(words[0] & 0xFFu, words + 1);
+            return;
+        }
         decode_words(words, count);
         return;
     }
