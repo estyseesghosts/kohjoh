@@ -115,7 +115,7 @@ static void record_game_logic(void) {
 
 static void report(void) {
     static const char *const names[KJ_PERF_STAGE_COUNT] = {
-        "logic", "vbl_wait", "g2d", "g3d", "gpu_wait", "submit", "publish",
+        "logic", "capture", "vbl_wait", "g2d", "g3d", "gpu_wait", "submit", "publish",
     };
     static uint32_t sorted[WINDOW];
 

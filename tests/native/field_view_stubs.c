@@ -2,6 +2,7 @@
  * Production code uses src/runtime/kj_field_view.c; these stubs only keep the
  * harnesses independent of the SD script parser while preserving the exact
  * legacy visibility constants. */
+#include "diagnostics/perf.h"
 #include "runtime/kj_field_view.h"
 
 static kj_field_view_desc s_stub_view = {
@@ -44,3 +45,21 @@ void kj_field_view_set_box_cull_enabled(bool enabled) {
 bool kj_field_view_box_cull_enabled(void) {
     return true;
 }
+
+/* kj_g3.c accumulates logic-phase capture time through the perf stages.
+ * The differential harnesses link it without perf.c, so provide inert
+ * stubs here. Weak, so a harness that does link perf.c keeps the real
+ * implementations. Guarded like perf.h: with HGSS_PROFILE_OFF the
+ * kj_perf_* names are macros and kj_g3.c does not reference them. */
+#ifndef HGSS_PROFILE_OFF
+__attribute__((weak)) uint64_t kj_perf_now(void) {
+    static uint64_t ticks;
+
+    return ++ticks;
+}
+
+__attribute__((weak)) void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks) {
+    (void)stage;
+    (void)ticks;
+}
+#endif
