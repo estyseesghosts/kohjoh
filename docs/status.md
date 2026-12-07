@@ -179,6 +179,36 @@ window, ~170 cycles per channel-sample, almost all channels ADPCM. Cut by
 Azahar ticks per channel-sample (6.6% of the core in Goldenrod;
 [audio worklog](worklog/2026-11-15-audio.md)). O3DS gain unmeasured.
 
+## Store lookup experiments (Step 3, LOTUS-measured 2026-12-07)
+
+Audit first: every `HGSS_GX3D_*` flag (`hotloop`, `indexed`, `listcache`,
+`statededup`, `fusehash`, `lazyinsert`, `bg3slot`) is vestigial — wired in
+`tools/game/hgss_game.py` build-info and `src/compat/nitro/Makefile`, with
+no code consumers anywhere in `src/`. The merged perf branches left the
+switches behind, not the experiments.
+
+Two lookup optimizations were implemented, A/B-measured on the frozen
+LOTUS outdoor protocol (sav4hgss-cli warp spawn, scripted street walk,
+identical trajectories across builds), and reverted:
+
+- **Listcache** (last-entry memo in `kj_g3_dl_store_lookup`): capture and
+  logic p50 unchanged within noise; sampled total ticks unchanged.
+- **Fusehash probe fusion** (double-hash stride, scalar victim frame,
+  `last_frame` packed beside `ptr`/`count`): consistently +4–5 µs/frame
+  *slower*, sampled total ticks up. At current occupancy most lookups hit
+  in the first probes; probing was never the cost.
+
+Remaining `[g3sample]` remainder is recording and key matching, not
+probing. A diagnostic build (hit-check short-circuited) bounds key
+matching plus miss handling at ~160 µs/frame of capture. A state-version
+stamp shortcut was analyzed and rejected: replay restores exit state
+without rewinding any global version, so stamps can false-hit across
+replays, and the writer audit spans ~15 sites in `hot_command` and the
+matrix helpers the differential fixture does not cover. Risk >> reward.
+
+Conclusion: no Step 3 code change landed, by measurement. Revisit only
+if entry counts or occupancy grow enough to make probing visible.
+
 ## Next
 
 0. O3DS run of the 2026-11-15 builds in `build/hw-2026-11-15/` (both
