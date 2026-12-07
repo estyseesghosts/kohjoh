@@ -94,7 +94,9 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     # instead of a differential check (§17). tarfile reads git archive's bytes
     # directly, so this works on Windows as well as in the Linux CI container.
     before_runtime = tmp/'before_tree'/'src'/'runtime'
-    archive = subprocess.check_output(['git','archive',reference_sha,'src/runtime'], cwd=root)
+    # src/diagnostics rides along: kj_g3.c includes ../diagnostics/perf.h,
+    # which must resolve inside the reference tree, not the current one.
+    archive = subprocess.check_output(['git','archive',reference_sha,'src/runtime','src/diagnostics'], cwd=root)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(tmp/'before_tree')
     common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'src','-I',root/'src/runtime','-I',root/'src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'src/runtime/kj_g3_matrix.c',root/'src/runtime/kj_g3_arena.c',root/'src/runtime/kj_g3_dl_store.c']
