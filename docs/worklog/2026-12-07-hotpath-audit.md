@@ -181,3 +181,84 @@ LOTUS `[g3prof]` opcode ranking, coffeepot measurements.
    `hot-path-00-results.md`) → Defect 7 decision + opcode table.
 4. Remainder split (lookup/key/record) inside `[g3sample]`'s
    unaccounted 36% before any capture-remainder work.
+
+## Fix plans per hotspot (with regression guards)
+
+Guardrails inherited from the history above, applied to every item:
+differential gate bit-identical; `nm -S` hot-size budget checked
+before/after (16 KiB I-cache working set, coffeepot icachebench);
+LOTUS A/B for instruction-visible costs, hardware log for
+cache-visible ones; a named kill criterion per item (revert if the
+hardware metric does not move, whatever the emulator says — the
+PR #8 lesson).
+
+1. **Remainder split first.** Add prof-only sub-counters around
+   store lookup, `dl_key_diff`, and the record path inside the
+   existing coarse sampler (same 1/64 sampling, no new probes on
+   unsampled calls). Step 3 already measured lookup probing as a
+   non-cost (listcache/fusehash both reverted: fusehash was
+   *slower* in LOTUS) and rejected the state-version stamp shortcut
+   (writer audit spans ~15 sites, stamps can false-hit across
+   replays). Whatever the split shows is the only thing built.
+2. **Live short-call decode.** Per-word work in `decode_words_impl`
+   is: param-need sum (4 table reads), completeness branch,
+   `rec_command` gate, `hot_command` dispatch, param advance.
+   Coffeepot: specialise the common case, keep distinct executed
+   bytes tiny. Plan: measure the loop's executed-byte footprint
+   (`nm -S` on `decode_words_impl`+`hot_command` inlines) and the
+   icache-miss counter once D10 lands on hardware; only then
+   consider extending Step-2 whole-call dispatch to packed words
+   whose ops are all in the already-fast set. Kill criterion:
+   decode_words_impl footprint grows or HW icache misses rise.
+3. **Replay STATE events.** ~1M `execute()` calls/window for
+   absolute setters between blocks. Precedent that works here:
+   pure-state prefix snapshots (`dl_state_replay`, GLB split at
+   the last command word — "snapshot what repeats"). Plan:
+   extend the pure-prefix acceptance to mixed lists' leading
+   state runs only (blocks before the prefix stay live), gated by
+   `dl_pure_mask`'s own proof, verified by `KJ_DL_VERIFY` and the
+   cull-test inherited-state probe pattern. No change to event
+   order for anything the mask cannot prove pure.
+4. **Cull tests.** Memoise `box_visibility` per (entry, block,
+   `s_clip_version`): the version already invalidates every cache
+   keyed on the clip matrix (planes, slots), so a memo hit is
+   sound by the same argument; static-camera frames (idle, menu,
+   dialog) reuse one clip for thousands of blocks. Guard: counter
+   first (hits/window in prof log) — if moving-camera frames
+   dominate, the memo never hits and the item is dropped.
+5. **Block append.** The index-rebase loop is scalar by
+   necessity (frame ABI stores absolute indices); the vertex copy
+   is 4-word streaming. Coffeepot memory-and-cache guidance says
+   sequential streaming is already the right shape; the only
+   lever is fewer appended vertices (culling, hotspot 4) — no ABI
+   change without a measured copy share on hardware PMU first.
+6. **Matrix ops (Defect 7).** As specified in the hot-path plan:
+   product memo keyed on (op, params, effective source matrix),
+   epoch bumped on every stack mutation including
+   `dl_state_apply`. Trigger remains the hardware `[g3prof]`
+   top-5 ranking; LOTUS ranks SCALE #3 / MULT_4x3 #5 already.
+   `matrix_diff` is the gate fixture.
+7. **Publish prepare (1.98 ms flat).** Split before fixing:
+   sub-timers inside `renderer_prepare_frame` (prof-only, D8
+   pattern) over `kj_tex_begin_frame` (texture compares ~26 KB/
+   picture), `kj_g2d_begin_frame`, `kj_atlas_begin_frame`,
+   `kj_text_frame`. The flatness across interior/street/menu
+   says fixed per-publish work, not per-scene work — the split
+   will name it. FrameEnd flush is ~90 µs measured (coffeepot
+   flushbench) — explicitly not this bucket.
+8. **Publish draw recording.** ~78 batches/picture against
+   2.5 ms GPU P3D: per-batch citro3d setup dominates. Coffeepot
+   renderer-architecture: batch by material first (already true
+   in capture), avoid per-draw bind churn. Any change here is
+   ordering-sensitive (depth/translucency) — treat as a renderer
+   project with pixel-identical frame captures as the gate, not
+   a micro-fix.
+9. **Non-capture logic (8.8 ms).** Services are 27 µs; the rest is
+   overlay game code (interior 2.2 ms vs street 8.8 ms says
+   entity/script density). Attribution needs PC sampling:
+   Azahar `gdbprof.py` precedent (found the crypto cost that
+   patch 2006 then word-widened) — LOTUS GDB attach stops only
+   at safe points (vblank spin), so it cannot sample. Do not
+   instrument decomp overlays (Defect 9 avoidable); sub-timers
+   in our frame loop around overlay phases are the acceptable
+   intermediate step.
