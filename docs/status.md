@@ -200,14 +200,24 @@ identical trajectories across builds), and reverted:
 
 Remaining `[g3sample]` remainder is recording and key matching, not
 probing. A diagnostic build (hit-check short-circuited) bounds key
-matching plus miss handling at ~160 µs/frame of capture. A state-version
+matching plus miss handling at ~160 µs/frame of capture, and
+texgen-baked entries paid the compare twice (full match, then
+except-texm). The landed Step 3 change is in that key-match path:
+`dl_key_diff` classifies the difference in one pass (0 / texm-only /
+other, other checked first), with inline word loops instead of five
+`memcmp` calls, and texgen-baked entries skip the matrix compare
+entirely. LOTUS outdoor protocol vs the Step 2 baseline: logic p50
+−57…−74 µs in all six walk windows (median 11829 → 11761 µs), capture
+median 7842 → 7795 µs, host differential bit-identical. A state-version
 stamp shortcut was analyzed and rejected: replay restores exit state
 without rewinding any global version, so stamps can false-hit across
 replays, and the writer audit spans ~15 sites in `hot_command` and the
-matrix helpers the differential fixture does not cover. Risk >> reward.
+matrix helpers the differential fixture does not cover. Risk >> the
+remaining ~100 µs.
 
-Conclusion: no Step 3 code change landed, by measurement. Revisit only
-if entry counts or occupancy grow enough to make probing visible.
+Conclusion: probing is not a hot path at current occupancy; the landed
+saving is the single-pass key diff. Revisit lookup work only if entry
+counts or occupancy grow enough to make probing visible.
 
 ## Next
 
