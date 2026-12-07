@@ -28,6 +28,7 @@ int main(void) {
     kj_perf_add(KJ_PERF_G2D, 90);
     kj_perf_add(KJ_PERF_G3D, 60);
     kj_perf_add(KJ_PERF_PUB_PREPARE, 7);
+    kj_perf_add(KJ_PERF_VB_SERVICES, 5);
     tick = 401;
     refresh = 2;
     kj_perf_publish_end(2);
@@ -36,6 +37,9 @@ int main(void) {
     assert(s_samples[KJ_PERF_LOGIC][0] == 180);
     assert(s_samples[KJ_PERF_G2D][0] == 30);
     assert(s_samples[KJ_PERF_PUB_PREPARE][0] == 7);
+    assert(s_samples[KJ_PERF_VB_SERVICES][0] == 5);
+    /* Unsampled frame: VB_UPDATE stores the full logic stage. */
+    assert(s_samples[KJ_PERF_VB_UPDATE][0] == 180);
     tick = 501;
     kj_perf_publish_begin(12);
     kj_perf_add(KJ_PERF_G2D, 80);

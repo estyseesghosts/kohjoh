@@ -26,6 +26,8 @@ enum kj_perf_stage {
     KJ_PERF_PUB_PREPARE,
     KJ_PERF_PUB_DRAW,
     KJ_PERF_PUB_RECORD,
+    KJ_PERF_VB_SERVICES,
+    KJ_PERF_VB_UPDATE,
     KJ_PERF_STAGE_COUNT
 };
 
