@@ -107,6 +107,14 @@ typedef struct dl_entry {
      * the PICA. Churned lists retry baking every 64 pictures. */
     bool gpu_lit, gpu_churn;
     uint8_t key_misses;
+    /* Texgen bake: per-vertex texgen sources (xyz + mode) captured at
+     * record time, so baked replay can regenerate texcoords from the
+     * current texture matrix instead of rebaking when only the matrix
+     * changed. Present only on texgen entries whose recording captured a
+     * source for every vertex. */
+    int32_t (*texsrc)[6];
+    uint32_t cap_texsrc;
+    bool texgen_baked;
 #ifndef HGSS_PROFILE_OFF
     uint32_t reject_mask; /* persistent reason for never, even in later windows */
 #endif
