@@ -1371,7 +1371,8 @@ static void vec_test(uint32_t p) {
  * a 16 KiB L1 I-cache and no L2: coffeepot cpu-optimization.md). These are
  * unconditional DS register writes and must still run at the same point in
  * the command stream; this is code motion, not a skip. */
-static void __attribute__((noinline)) execute_geometry_tests(unsigned op, const uint32_t *p) {
+static void __attribute__((noinline, cold)) execute_geometry_tests(unsigned op,
+                                                                    const uint32_t *p) {
     switch (op) {
     case 0x70:
         box_test(p);
@@ -1495,6 +1496,70 @@ static int param_count(unsigned op) {
     }
 }
 
+/* Shared command bodies (hot-path Defect 5): execute_body and the hot
+ * decode dispatch call these, so each semantic has exactly one
+ * implementation and the fast path cannot drift from the slow path. */
+static void set_color_word(uint32_t v) {
+    s_color_gpu = s_color_pending = false;
+    s_color = (uint16_t)(v & 0x7FFF);
+    update_color_rgba();
+}
+
+static void set_normal_word(uint32_t v) {
+    if ((s_tex_param >> 30) == 2) {
+        const int32_t src[3] = {sign_bits(v, 10) * 8, sign_bits(v >> 10, 10) * 8,
+                                sign_bits(v >> 20, 10) * 8};
+        s_texgen_pending[0] = src[0];
+        s_texgen_pending[1] = src[1];
+        s_texgen_pending[2] = src[2];
+        s_texgen_pending[3] = s_texcoord_raw[0];
+        s_texgen_pending[4] = s_texcoord_raw[1];
+        s_texgen_pending[5] = 2;
+        if (s_rec.active) {
+            s_rec.texgen_pending = true;
+        }
+        texgen(src, 2);
+    }
+    if (s_attr & 0xF) {
+        normal_color(v);
+    }
+}
+
+static void set_texcoord_word(uint32_t v) {
+    s_texcoord_raw[0] = sign_bits(v, 16);
+    s_texcoord_raw[1] = sign_bits(v >> 16, 16);
+    s_texgen_pending[0] = s_texcoord_raw[0];
+    s_texgen_pending[1] = s_texcoord_raw[1];
+    s_texgen_pending[2] = 0;
+    s_texgen_pending[3] = s_texcoord_raw[0];
+    s_texgen_pending[4] = s_texcoord_raw[1];
+    s_texgen_pending[5] = (s_tex_param >> 30) == 1 ? 1 : 0;
+    if (s_rec.active) {
+        s_rec.texgen_pending = true;
+    }
+    if ((s_tex_param >> 30) == 1) {
+        texgen(s_texcoord_raw, 1);
+    } else {
+        s_texcoord[0] = s_texcoord_raw[0];
+        s_texcoord[1] = s_texcoord_raw[1];
+    }
+}
+
+static void begin_primitive_word(uint32_t v) {
+    if (s_attr != s_attr_pending) {
+        if ((s_attr ^ s_attr_pending) & 0xFu) {
+            normals_changed(); /* light enables: all shade() reads of attr */
+        }
+        s_attr = s_attr_pending;
+        material_changed();
+        update_color_rgba();
+    }
+    s_primitive = (int)(v & 3);
+    s_in_begin = true;
+    s_prim_count = 0;
+    s_strip_parity = 0;
+}
+
 #ifdef KJ_G3_PROFILE
 extern u64 svcGetSystemTick(void);
 static u64 s_op_ticks[256];
@@ -1590,47 +1655,13 @@ static void execute_body(unsigned op, const uint32_t *p) {
         translate_matrix(p);
         break;
     case 0x20:
-        s_color_gpu = s_color_pending = false;
-        s_color = (uint16_t)(p[0] & 0x7FFF);
-        update_color_rgba();
+        set_color_word(p[0]);
         break;
     case 0x21:
-        if ((s_tex_param >> 30) == 2) {
-            const int32_t src[3] = {sign_bits(p[0], 10) * 8, sign_bits(p[0] >> 10, 10) * 8,
-                                    sign_bits(p[0] >> 20, 10) * 8};
-            s_texgen_pending[0] = src[0];
-            s_texgen_pending[1] = src[1];
-            s_texgen_pending[2] = src[2];
-            s_texgen_pending[3] = s_texcoord_raw[0];
-            s_texgen_pending[4] = s_texcoord_raw[1];
-            s_texgen_pending[5] = 2;
-            if (s_rec.active) {
-                s_rec.texgen_pending = true;
-            }
-            texgen(src, 2);
-        }
-        if (s_attr & 0xF) {
-            normal_color(p[0]);
-        }
+        set_normal_word(p[0]);
         break;
     case 0x22:
-        s_texcoord_raw[0] = sign_bits(p[0], 16);
-        s_texcoord_raw[1] = sign_bits(p[0] >> 16, 16);
-        s_texgen_pending[0] = s_texcoord_raw[0];
-        s_texgen_pending[1] = s_texcoord_raw[1];
-        s_texgen_pending[2] = 0;
-        s_texgen_pending[3] = s_texcoord_raw[0];
-        s_texgen_pending[4] = s_texcoord_raw[1];
-        s_texgen_pending[5] = (s_tex_param >> 30) == 1 ? 1 : 0;
-        if (s_rec.active) {
-            s_rec.texgen_pending = true;
-        }
-        if ((s_tex_param >> 30) == 1) {
-            texgen(s_texcoord_raw, 1);
-        } else {
-            s_texcoord[0] = s_texcoord_raw[0];
-            s_texcoord[1] = s_texcoord_raw[1];
-        }
+        set_texcoord_word(p[0]);
         break;
     case 0x23:
         s_coord[0] = (int16_t)sign_bits(p[0], 16);
@@ -1747,18 +1778,7 @@ static void execute_body(unsigned op, const uint32_t *p) {
         }
         break;
     case 0x40:
-        if (s_attr != s_attr_pending) {
-            if ((s_attr ^ s_attr_pending) & 0xFu) {
-                normals_changed(); /* light enables: all shade() reads of attr */
-            }
-            s_attr = s_attr_pending;
-            material_changed();
-            update_color_rgba();
-        }
-        s_primitive = (int)(p[0] & 3);
-        s_in_begin = true;
-        s_prim_count = 0;
-        s_strip_parity = 0;
+        begin_primitive_word(p[0]);
         break;
     case 0x41:
         s_in_begin = false;
@@ -2041,12 +2061,22 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
     /* Zero-parameter commands may point one past the end of a FIFO list. */
     const uint32_t v = op >= 0x20 && op <= 0x28 ? p[0] : 0;
     switch (op) {
-    case 0x22:
-        if ((s_tex_param >> 30) != 0) {
+    /* Colour/normal/texcoord/begin/end dispatch (hot-path Defect 5):
+     * shared helpers, gated on !s_rec.active so recording keeps the
+     * generic loop and its rec_command hooks in order. The command is
+     * complete here (decode loop's need check, or Step 2's single-command
+     * guard in fifo_words_impl); s_fifo_need is drained before either. */
+    case 0x20:
+        if (s_rec.active) {
             break;
         }
-        s_texcoord[0] = s_texcoord_raw[0] = (int16_t)v;
-        s_texcoord[1] = s_texcoord_raw[1] = (int16_t)(v >> 16);
+        set_color_word(v);
+        return;
+    case 0x22:
+        if (s_rec.active) {
+            break;
+        }
+        set_texcoord_word(v);
         return;
     case 0x23:
         s_coord[0] = (int16_t)v;
@@ -2075,13 +2105,23 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
         s_coord[1] = (int16_t)(s_coord[1] + sign_bits(v >> 10, 10));
         s_coord[2] = (int16_t)(s_coord[2] + sign_bits(v >> 20, 10));
         goto vertex;
-    case 0x21: /* NORMAL without normal texgen */
-        if ((s_tex_param >> 30) == 2) {
+    case 0x21: /* NORMAL, all texgen modes via the shared helper */
+        if (s_rec.active) {
             break;
         }
-        if (s_attr & 0xF) {
-            normal_color(v);
+        set_normal_word(v);
+        return;
+    case 0x40:
+        if (s_rec.active) {
+            break;
         }
+        begin_primitive_word(p[0]);
+        return;
+    case 0x41:
+        if (s_rec.active) {
+            break;
+        }
+        s_in_begin = false;
         return;
     default:
         break;
