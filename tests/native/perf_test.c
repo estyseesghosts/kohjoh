@@ -49,24 +49,43 @@ int main(void) {
     kj_perf_publish_end(3);
     assert(s_hitches == 1 && s_hitch_g2d[0] == 30 && s_hitch_g3d[0] == 50);
     assert(s_hitch_scene[0] == 12);
-    /* Capture sampling (Defect 3): the serial advanced once per recorded
-     * game frame on BOTH the skipped and published paths (3 so far), and
-     * the 1/16 gate reopens exactly at serial 16. */
-    assert(s_capture_serial == 3);
-    assert(!kj_perf_capture_sampled());
-    for (unsigned i = 0; i < 13; ++i) {
-        tick += 100;
-        kj_perf_publish_begin(i);
-        tick += 10;
-        kj_perf_present_skipped(i);
+    /* Capture sampling (Defect 3): the PRNG stride advances once per
+     * recorded game frame on BOTH the skipped and published paths, so
+     * skipped pictures advance it identically. Roughly 1/16 of frames
+     * sample (8 of the next 160 with this seed; bounds allow the exact
+     * sequence to move inversely). */
+    {
+        unsigned sampled = 0;
+        for (unsigned i = 0; i < 160; ++i) {
+            if (kj_perf_capture_sampled()) {
+                ++sampled;
+            }
+            tick += 100;
+            kj_perf_publish_begin(i);
+            tick += 10;
+            kj_perf_present_skipped(i);
+        }
+        assert(sampled >= 4 && sampled <= 16);
     }
-    assert(s_capture_serial == 16 && kj_perf_capture_sampled() && s_frame_capture_sampled);
-    tick = 2001;
-    kj_perf_publish_begin(13);
-    assert(kj_perf_capture_sampled());
-    tick = 2101;
-    refresh = 8;
-    kj_perf_publish_end(4);
-    assert(s_capture_in_window[2] && !s_frame_capture_sampled);
+    /* Slot tagging: publishing on a sampled frame tags its window slot. */
+    {
+        unsigned guard = 0;
+        while (!kj_perf_capture_sampled() && guard < 64) {
+            tick += 100;
+            kj_perf_publish_begin(guard);
+            tick += 10;
+            kj_perf_present_skipped(guard);
+            ++guard;
+        }
+        assert(kj_perf_capture_sampled());
+        tick += 100;
+        kj_perf_publish_begin(99);
+        assert(kj_perf_capture_sampled() && s_frame_capture_sampled);
+        tick += 10;
+        refresh += 2;
+        kj_perf_publish_end(9);
+        assert(s_capture_in_window[s_n == 0 ? WINDOW - 1 : s_n - 1]);
+        assert(!s_frame_capture_sampled);
+    }
     puts("PASS: skipped game CPU samples, display hitch count, exclusive hitch timing");
 }
