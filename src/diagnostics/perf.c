@@ -58,6 +58,21 @@ uint64_t kj_perf_now(void) {
     return svcGetSystemTick();
 }
 
+/* CAPTURE is sampled on 1/16 of game frames (hot-path Defect 3): at ~552
+ * FIFO calls per hardware frame, two tick reads per outermost call cost
+ * more than the stage is worth on every frame. The serial advances once
+ * per game frame in record_game_logic (called by both publish_end and
+ * present_skipped), and the latch records whether this frame sampled, for
+ * publish_end to tag the window slot. */
+static uint32_t s_capture_serial;
+static bool s_frame_capture_sampled;
+static bool s_capture_in_window[WINDOW];
+
+bool kj_perf_capture_sampled(void) {
+    s_frame_capture_sampled = (s_capture_serial % 16u) == 0;
+    return s_frame_capture_sampled;
+}
+
 void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks) {
     s_frame_stage[stage] += (uint32_t)ticks;
 }
@@ -91,6 +106,7 @@ static int cmp_u32(const void *a, const void *b) {
 
 /* This window counts every game frame, including skipped pictures. */
 static void record_game_logic(void) {
+    ++s_capture_serial;
     s_game_logic[s_game_n] = s_frame_stage[KJ_PERF_LOGIC];
     s_game_active[s_game_n] = s_frame_stage[KJ_PERF_LOGIC] + s_frame_stage[KJ_PERF_PUBLISH];
     ++s_game_n;
@@ -191,6 +207,31 @@ static void report(void) {
     static uint32_t sorted[WINDOW];
 
     for (int s = 0; s < KJ_PERF_STAGE_COUNT; ++s) {
+        if (s == KJ_PERF_CAPTURE) {
+            /* Sampled-frame percentiles (hot-path Defect 3): only the
+             * slots publish_end tagged as sampled carry a measurement;
+             * the rest are structural zeros. A percentile of sampled
+             * per-frame values needs no x16 factor -- that factor would
+             * convert a sampled sum into a full-window sum, which a
+             * percentile is not. Every other stage is unchanged. */
+            static uint32_t sampled[WINDOW];
+            unsigned n = 0;
+            for (unsigned i = 0; i < WINDOW; ++i) {
+                if (s_capture_in_window[i]) {
+                    sampled[n++] = s_samples[s][i];
+                }
+            }
+            if (n == 0) {
+                continue;
+            }
+            qsort(sampled, n, sizeof(sampled[0]), cmp_u32);
+            kj_log("[perf] %-8s us p50 %5lu p95 %5lu p99 %5lu max %5lu", names[s],
+                   (unsigned long)(sampled[n / 2] / TICKS_PER_US),
+                   (unsigned long)(sampled[n * 95 / 100] / TICKS_PER_US),
+                   (unsigned long)(sampled[n * 99 / 100] / TICKS_PER_US),
+                   (unsigned long)(sampled[n - 1] / TICKS_PER_US));
+            continue;
+        }
         memcpy(sorted, s_samples[s], sizeof(sorted));
         qsort(sorted, WINDOW, sizeof(sorted[0]), cmp_u32);
         kj_log("[perf] %-8s us p50 %5lu p95 %5lu p99 %5lu max %5lu", names[s],
@@ -270,6 +311,7 @@ void kj_perf_present_skipped(uint32_t game_frame) {
     (void)game_frame;
     kj_perf_add(KJ_PERF_PUBLISH, svcGetSystemTick() - s_publish_start);
     record_game_logic();
+    s_frame_capture_sampled = false;
     memset(s_frame_stage, 0, sizeof(s_frame_stage));
     memset(kj_perf_counts, 0, sizeof(kj_perf_counts));
     s_logic_start = svcGetSystemTick();
@@ -300,6 +342,8 @@ void kj_perf_publish_end(uint32_t game_frame) {
         s_samples[s][s_n] = s_frame_stage[s];
         s_frame_stage[s] = 0;
     }
+    s_capture_in_window[s_n] = s_frame_capture_sampled;
+    s_frame_capture_sampled = false;
     s_interval[s_n] = s_vblanks_since_publish;
     if (s_any_publish && s_vblanks_since_publish > 2) {
         ++s_misses;

@@ -43,5 +43,24 @@ int main(void) {
     kj_perf_publish_end(3);
     assert(s_hitches == 1 && s_hitch_g2d[0] == 30 && s_hitch_g3d[0] == 50);
     assert(s_hitch_scene[0] == 12);
+    /* Capture sampling (Defect 3): the serial advanced once per recorded
+     * game frame on BOTH the skipped and published paths (3 so far), and
+     * the 1/16 gate reopens exactly at serial 16. */
+    assert(s_capture_serial == 3);
+    assert(!kj_perf_capture_sampled());
+    for (unsigned i = 0; i < 13; ++i) {
+        tick += 100;
+        kj_perf_publish_begin(i);
+        tick += 10;
+        kj_perf_present_skipped(i);
+    }
+    assert(s_capture_serial == 16 && kj_perf_capture_sampled() && s_frame_capture_sampled);
+    tick = 2001;
+    kj_perf_publish_begin(13);
+    assert(kj_perf_capture_sampled());
+    tick = 2101;
+    refresh = 8;
+    kj_perf_publish_end(4);
+    assert(s_capture_in_window[2] && !s_frame_capture_sampled);
     puts("PASS: skipped game CPU samples, display hitch count, exclusive hitch timing");
 }

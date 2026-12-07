@@ -62,4 +62,8 @@ __attribute__((weak)) void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks)
     (void)stage;
     (void)ticks;
 }
+
+__attribute__((weak)) bool kj_perf_capture_sampled(void) {
+    return true;
+}
 #endif

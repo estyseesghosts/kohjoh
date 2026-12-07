@@ -1,6 +1,7 @@
 #ifndef KJ_DIAGNOSTICS_PERF_H
 #define KJ_DIAGNOSTICS_PERF_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Per-frame stage timing in ARM11 ticks. PUBLISH is the parent of G2D, G3D,
@@ -45,6 +46,11 @@ void kj_perf_publish_end(uint32_t game_frame);
 void kj_perf_present_skipped(uint32_t game_frame);
 uint64_t kj_perf_now(void);
 void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks);
+/* CAPTURE timing gate (hot-path Defect 3): true on 1/16 of game frames,
+ * stable within a frame; the serial advances in record_game_logic, which
+ * both the publish and present-skipped paths share, so skipped pictures
+ * advance the stride exactly like published ones. */
+bool kj_perf_capture_sampled(void);
 
 #else
 #define kj_perf_count(c, n) ((void)0)
@@ -55,6 +61,7 @@ void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks);
 #define kj_perf_present_skipped(frame) ((void)0)
 #define kj_perf_now() (0ull)
 #define kj_perf_add(stage, ticks) ((void)0)
+#define kj_perf_capture_sampled() (false)
 #endif
 
 #endif
