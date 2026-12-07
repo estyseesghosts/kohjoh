@@ -145,10 +145,11 @@ static void record_game_logic(void) {
  * disables them: PERFCOUNTEROP_RESET from here would zero the shared
  * counters audio's [sndpmu] windows read. Enable once, then read-only
  * GET_VALUE deltas at window reports, so there is no per-frame SVC cost.
- * Deltas are uint32_t arithmetic: the hardware counters wrap at 2^32
- * (cycles every ~16 s at 268 MHz), so a window longer than that reports
- * cycles modulo 2^32; the 600-publish windows keep this bounded and the
- * miss counters far from wrapping. Programming is best-effort: audio
+ * The hardware counters are 32-bit and wrap at 2^32 (cycles every ~16 s
+ * at 268 MHz); a 600-publish window is ~29 s, so it contains exactly one
+ * cycle-counter wrap, and the delta adds 2^32 when the value goes
+ * backwards -- exact for windows under 32 s (two wraps). The miss
+ * counters are far from wrapping at all. Programming is best-effort: audio
  * init already enabled the counters, and a second ENABLE from this
  * thread fails on hardware (hg-04 run 5: [sndpmu] healthy, this line
  * absent) -- availability is proven by the baseline GET_VALUE below,
@@ -198,7 +199,7 @@ static void pmu_report_window(void) {
     if (!ready) {
         return;
     }
-    uint32_t delta[3];
+    u64 delta[3];
     bool any = false;
     for (int i = 0; i < 3; ++i) {
         if (R_FAILED(svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE, regs[i],
@@ -206,8 +207,11 @@ static void pmu_report_window(void) {
             ready = false;
             return;
         }
-        delta[i] = (uint32_t)values[i] - prev[i];
-        prev[i] = (uint32_t)values[i];
+        const uint32_t now = (uint32_t)values[i];
+        /* One wrap fits in a window under 32 s: add it back, or the cycle
+         * count is reported modulo 2^32 (hg-05: 3.52 G instead of 7.83 G). */
+        delta[i] = kj_perf_counter_delta(now, prev[i]);
+        prev[i] = now;
         any = any || delta[i] != 0;
     }
     if (any) {
