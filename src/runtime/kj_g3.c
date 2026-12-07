@@ -20,6 +20,7 @@
  * transform_texcoords(), set_geo_position().
  */
 
+#include "../diagnostics/perf.h"
 #include "kj_field_view.h"
 #include "kj_g3.h"
 #include "kj_g3_diag_internal.h"
@@ -4040,6 +4041,7 @@ void NitroPort_GxFifoWords(const uint32_t *words, size_t count) {
     s_capture_frame_fifo += (uint32_t)count;
     const bool outer = s_coarse_depth++ == 0;
     u64 start = 0;
+    u64 capture_start = 0;
     u64 decode = 0, replay = 0, copy = 0;
     if (outer) {
         /* Deterministic PRNG avoids locking the stride to a model's calls. */
@@ -4062,9 +4064,19 @@ void NitroPort_GxFifoWords(const uint32_t *words, size_t count) {
             start = svcGetSystemTick();
         }
     }
+    /* CAPTURE is the logic-phase subset of LOGIC: time the whole call only
+     * while a scene is being produced (s_capture_scene). Publish-phase
+     * replay is excluded; it is already inside the G3D stage. Outermost
+     * only, so nested FIFO submissions are counted once. */
+    if (outer && s_capture_scene) {
+        capture_start = kj_perf_now();
+    }
 #endif
     fifo_words_impl(words, count);
 #ifndef HGSS_PROFILE_OFF
+    if (capture_start != 0) {
+        kj_perf_add(KJ_PERF_CAPTURE, kj_perf_now() - capture_start);
+    }
     if (outer && s_coarse_sample) {
         const u64 elapsed = svcGetSystemTick() - start;
         s_coarse_total += elapsed;
