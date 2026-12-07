@@ -4286,8 +4286,11 @@ void NitroPort_GxFifoWords(const uint32_t *words, size_t count) {
     /* CAPTURE is the logic-phase subset of LOGIC: time the whole call only
      * while a scene is being produced (s_capture_scene). Publish-phase
      * replay is excluded; it is already inside the G3D stage. Outermost
-     * only, so nested FIFO submissions are counted once. */
-    if (outer && s_capture_scene) {
+     * only, so nested FIFO submissions are counted once. Sampled on 1/16
+     * of frames (hot-path Defect 3): at ~552 FIFO calls per hardware frame
+     * the tick pair per outermost call was itself a measurable stage cost
+     * in prof builds; other stages keep per-frame timing. */
+    if (outer && s_capture_scene && kj_perf_capture_sampled()) {
         capture_start = kj_perf_now();
     }
 #endif
