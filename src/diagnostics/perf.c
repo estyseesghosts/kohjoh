@@ -202,7 +202,8 @@ static void pmu_report_window(void) {
 
 static void report(void) {
     static const char *const names[KJ_PERF_STAGE_COUNT] = {
-        "logic", "capture", "vbl_wait", "g2d", "g3d", "gpu_wait", "submit", "publish",
+        "logic",   "capture", "vbl_wait", "g2d",       "g3d",        "gpu_wait",
+        "submit",  "publish", "pub_prep", "pub_draw",  "pub_rec",
     };
     static uint32_t sorted[WINDOW];
 
