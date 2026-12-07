@@ -2561,107 +2561,108 @@ static void dl_make_key(dl_key *k, bool lit, bool texgen, uint32_t reads) {
     }
 }
 
-/* Compare live inputs in place. A hit must not clear and fill a temporary
- * key before comparing it: most lists replay every frame. Keep the stored
- * key as an exact snapshot, with no hash/generation collision assumption.
- * Coffeepot cpu-optimization.md: small hot data, avoid repeated copies. */
-static bool dl_key_matches(const dl_key *k, bool lit, bool texgen, uint32_t reads) {
+/* Compare live inputs in place, classifying the difference found. A hit
+ * must not clear and fill a temporary key before comparing it: most lists
+ * replay every frame. Keep the stored key as an exact snapshot, with no
+ * hash/generation collision assumption. Coffeepot
+ * cpu-optimization.md: small hot data, avoid repeated copies.
+ *
+ * Returns 0 when every compared field matches, DL_KEY_DIFF_TEXM when the
+ * texture matrix is the only difference, and DL_KEY_DIFF_OTHER for any
+ * other difference (checked first, so it short-circuits). Field compares
+ * are inline word loops instead of memcmp calls: the fixed sizes let the
+ * compiler unroll them, and a texgen-baked entry needs only this one pass
+ * where a full+except pair compared everything twice. */
+#define DL_KEY_DIFF_TEXM 1u
+#define DL_KEY_DIFF_OTHER 2u
+
+static uint32_t dl_key_diff(const dl_key *k, bool lit, bool texgen, uint32_t reads,
+                            bool skip_texm) {
     if (reads & DL_READS_COLOR) {
         resolve_color();
     }
     if (k->attr_pending != s_attr_pending || k->attr != s_attr || k->tex_param != s_tex_param ||
         k->tex_pltt != s_tex_pltt || k->viewport != s_viewport ||
         k->mtx_mode != (uint32_t)s_mtx_mode) {
-        return false;
+        return DL_KEY_DIFF_OTHER;
     }
     if ((reads & DL_READS_COLOR) && k->color != s_color) {
-        return false;
+        return DL_KEY_DIFF_OTHER;
     }
     if ((reads & DL_READS_COORD) &&
         (k->coord01 != ((uint16_t)s_coord[0] | ((uint32_t)(uint16_t)s_coord[1] << 16)) ||
          k->coord2 != (uint16_t)s_coord[2])) {
-        return false;
+        return DL_KEY_DIFF_OTHER;
     }
     if ((reads & DL_READS_TEXCOORD) &&
-        (memcmp(k->texcoord, s_texcoord, sizeof(k->texcoord)) != 0 ||
-         memcmp(k->texcoord_raw, s_texcoord_raw, sizeof(k->texcoord_raw)) != 0)) {
-        return false;
+        (k->texcoord[0] != s_texcoord[0] || k->texcoord[1] != s_texcoord[1] ||
+         k->texcoord_raw[0] != s_texcoord_raw[0] || k->texcoord_raw[1] != s_texcoord_raw[1])) {
+        return DL_KEY_DIFF_OTHER;
     }
-    if ((texgen || (reads & DL_READS_TEXM)) && memcmp(k->texm, s_tex.m, sizeof(k->texm)) != 0) {
-        return false;
-    }
-    if (!lit) {
-        return true;
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-        if (memcmp(k->vec[i], s_vec.m[i], sizeof(k->vec[i])) != 0) {
-            return false;
+    if (lit) {
+        for (unsigned i = 0; i < 3; ++i) {
+            for (unsigned j = 0; j < 3; ++j) {
+                if (k->vec[i][j] != s_vec.m[i][j]) {
+                    return DL_KEY_DIFF_OTHER;
+                }
+            }
+        }
+        for (unsigned i = 0; i < 4; ++i) {
+            for (unsigned j = 0; j < 3; ++j) {
+                if (k->light_dir[i][j] != s_light_dir[i][j] ||
+                    k->light_half[i][j] != s_light_half[i][j]) {
+                    return DL_KEY_DIFF_OTHER;
+                }
+            }
+            if (k->light_color[i] != s_light_color[i]) {
+                return DL_KEY_DIFF_OTHER;
+            }
+        }
+        if (k->material[0] != s_diffuse || k->material[1] != s_ambient ||
+            k->material[2] != s_specular || k->material[3] != s_emission ||
+            k->use_shininess != s_use_shininess) {
+            return DL_KEY_DIFF_OTHER;
+        }
+        if (s_use_shininess) {
+            for (unsigned i = 0; i < 32; ++i) {
+                if (k->shininess[i] != s_shininess[i]) {
+                    return DL_KEY_DIFF_OTHER;
+                }
+            }
         }
     }
-    if (memcmp(k->light_dir, s_light_dir, sizeof(k->light_dir)) != 0 ||
-        memcmp(k->light_half, s_light_half, sizeof(k->light_half)) != 0 ||
-        k->material[0] != s_diffuse || k->material[1] != s_ambient ||
-        k->material[2] != s_specular || k->material[3] != s_emission ||
-        k->use_shininess != s_use_shininess) {
-        return false;
-    }
-    for (unsigned i = 0; i < 4; ++i) {
-        if (k->light_color[i] != s_light_color[i]) {
-            return false;
+    if (!skip_texm && (texgen || (reads & DL_READS_TEXM))) {
+        for (unsigned i = 0; i < 4; ++i) {
+            for (unsigned j = 0; j < 4; ++j) {
+                if (k->texm[i][j] != s_tex.m[i][j]) {
+                    return DL_KEY_DIFF_TEXM;
+                }
+            }
         }
     }
-    return !s_use_shininess || memcmp(k->shininess, s_shininess, sizeof(k->shininess)) == 0;
+    return 0;
+}
+
+static bool dl_key_matches(const dl_key *k, bool lit, bool texgen, uint32_t reads) {
+    return dl_key_diff(k, lit, texgen, reads, false) == 0;
+}
+
+/* One-pass hit test for the FIFO path: a full match, or a texgen-baked
+ * entry whose only difference is the texture matrix (replay regenerates
+ * texcoords from the current matrix). */
+static bool dl_key_hit(const dl_key *k, bool lit, bool texgen, uint32_t reads,
+                       bool texgen_baked) {
+    /* A texgen-baked entry regenerates texcoords from the current matrix,
+     * so the matrix itself needs no compare at all on this path. */
+    return dl_key_diff(k, lit, texgen, reads, texgen_baked) == 0;
 }
 
 /* dl_key_matches with the texture-matrix compare removed. A texgen-baked
  * entry replays its baked vertices and regenerates texcoords from the
  * current matrix, so a matrix-only difference is not a miss; every other
- * field the baked vertices depend on must still match exactly. Mirrors
- * dl_key_matches field-for-field minus the texm block; keep the two in
- * step. */
+ * field the baked vertices depend on must still match exactly. */
 static bool dl_key_matches_except_texm(const dl_key *k, bool lit, uint32_t reads) {
-    if (reads & DL_READS_COLOR) {
-        resolve_color();
-    }
-    if (k->attr_pending != s_attr_pending || k->attr != s_attr || k->tex_param != s_tex_param ||
-        k->tex_pltt != s_tex_pltt || k->viewport != s_viewport ||
-        k->mtx_mode != (uint32_t)s_mtx_mode) {
-        return false;
-    }
-    if ((reads & DL_READS_COLOR) && k->color != s_color) {
-        return false;
-    }
-    if ((reads & DL_READS_COORD) &&
-        (k->coord01 != ((uint16_t)s_coord[0] | ((uint32_t)(uint16_t)s_coord[1] << 16)) ||
-         k->coord2 != (uint16_t)s_coord[2])) {
-        return false;
-    }
-    if ((reads & DL_READS_TEXCOORD) &&
-        (memcmp(k->texcoord, s_texcoord, sizeof(k->texcoord)) != 0 ||
-         memcmp(k->texcoord_raw, s_texcoord_raw, sizeof(k->texcoord_raw)) != 0)) {
-        return false;
-    }
-    if (!lit) {
-        return true;
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-        if (memcmp(k->vec[i], s_vec.m[i], sizeof(k->vec[i])) != 0) {
-            return false;
-        }
-    }
-    if (memcmp(k->light_dir, s_light_dir, sizeof(k->light_dir)) != 0 ||
-        memcmp(k->light_half, s_light_half, sizeof(k->light_half)) != 0 ||
-        k->material[0] != s_diffuse || k->material[1] != s_ambient ||
-        k->material[2] != s_specular || k->material[3] != s_emission ||
-        k->use_shininess != s_use_shininess) {
-        return false;
-    }
-    for (unsigned i = 0; i < 4; ++i) {
-        if (k->light_color[i] != s_light_color[i]) {
-            return false;
-        }
-    }
-    return !s_use_shininess || memcmp(k->shininess, s_shininess, sizeof(k->shininess)) == 0;
+    return dl_key_diff(k, lit, false, reads, true) == 0;
 }
 
 /* One lookup per eligible list on the FIFO path. The eight-probe replacement
@@ -3961,8 +3962,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
     const size_t key_bytes = dl_key_size(lit, texgen, reads);
     if (e->recorded && e->lit == lit && e->texgen == texgen &&
-        (dl_key_matches(&e->key, lit, texgen, reads) ||
-         (e->texgen_baked && dl_key_matches_except_texm(&e->key, lit, reads)))) {
+        dl_key_hit(&e->key, lit, texgen, reads, e->texgen_baked)) {
         frame_buf *fb = &s_buf[s_build];
         if (fb->frame.vert_count + dl_vertex_bound(e) <= KJ_G3_MAX_VERTS &&
             fb->frame.index_count + e->nidx <= KJ_G3_MAX_INDICES &&
