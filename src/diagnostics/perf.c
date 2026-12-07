@@ -148,10 +148,15 @@ static void record_game_logic(void) {
  * Deltas are uint32_t arithmetic: the hardware counters wrap at 2^32
  * (cycles every ~16 s at 268 MHz), so a window longer than that reports
  * cycles modulo 2^32; the 600-publish windows keep this bounded and the
- * miss counters far from wrapping. R_FAILED at enable (LOTUS/CITnLO does
- * not implement the SVC) marks the counters unavailable and prints
- * nothing -- no faked zeros; an all-zero delta (emulator stub) is likewise
- * suppressed. The first window only establishes the baseline. */
+ * miss counters far from wrapping. Programming is best-effort: audio
+ * init already enabled the counters, and a second ENABLE from this
+ * thread fails on hardware (hg-04 run 5: [sndpmu] healthy, this line
+ * absent) -- availability is proven by the baseline GET_VALUE below,
+ * not by ENABLE. A failed baseline (LOTUS/CITnLO does not implement
+ * the SVC) logs one unavailable line with the result code and prints
+ * no window lines -- no faked zeros; an all-zero delta (emulator stub)
+ * is likewise suppressed. The first window only establishes the
+ * baseline. */
 static void pmu_report_window(void) {
 #ifdef __3DS__
     static bool tried;
@@ -163,9 +168,10 @@ static void pmu_report_window(void) {
     if (!tried) {
         u64 unused;
         tried = true;
-        if (R_FAILED(svcControlPerformanceCounter(&unused, PERFCOUNTEROP_ENABLE, 0, 0))) {
-            return;
-        }
+        /* Best-effort: audio init may already have enabled these, and a
+         * second ENABLE fails on hardware. The baseline reads below are
+         * the availability test. */
+        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_ENABLE, 0, 0);
         svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_VIRTUAL_COUNTER_ENABLED, true, 0);
         svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
                                      PERFCOUNTERREG_CORE_COUNT_REG_0,
@@ -177,8 +183,11 @@ static void pmu_report_window(void) {
                                      PERFCOUNTERREG_CORE_CYCLE_COUNTER,
                                      PERFCOUNTEREVT_CORE_CYCLE_COUNT);
         for (int i = 0; i < 3; ++i) {
-            if (R_FAILED(svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE,
-                                                      regs[i], 0))) {
+            const Result rc = svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE,
+                                                           regs[i], 0);
+            if (R_FAILED(rc)) {
+                kj_log("[perf] pmu unavailable rc %08lx reg %d (main-thread counters skipped)",
+                       (unsigned long)rc, i);
                 return;
             }
             prev[i] = (uint32_t)values[i];
