@@ -1,0 +1,30 @@
+# Release-build A/B workload for hardware bisection (docs/worklog/2026-12-07-hotpath-audit.md).
+# Fixed save, fixed input, fixed end: the metric is the wall time between the
+# log's "[screen] field ..." line and "[script] end at V-blank 6000" -- same
+# workload on every build, so a slower build takes more wall time for the
+# same emulated V-blanks. Phases: boot/Continue into Goldenrod (warp-spawn
+# save), idle, field menu open/close, then walking with B held (camera
+# moving). No dump/freeze lines: both distort timing. ~100 s at 60 Hz.
+every: 10
+0 -
+300 START
+310 START
+320 START
+330 START
+340 START
+350 START
+400 START
+410 START
+420 START
+430 START
+440 START
+450 START
+1800 A
+1820 A
+1840 A
+2000-3200 -
+3200-3320 X
+3560-3680 B
+4000-4960 LEFT B
+4960-5920 DOWN B
+end: 6000

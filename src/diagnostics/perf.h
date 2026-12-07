@@ -40,6 +40,14 @@ enum kj_perf_count {
     KJ_COUNT_TEX_BYTES,  /* 3D texture bytes compared */
     KJ_COUNT_COUNT
 };
+/* 32-bit hardware counters wrap; a window under 32 s holds at most one
+ * wrap of the cycle counter (2^32 cycles = 16.0 s at 268 MHz). Shared by
+ * the PMU window report and the host test that pins the arithmetic. */
+static inline uint64_t kj_perf_counter_delta(uint32_t now, uint32_t prev) {
+    const uint32_t diff = now - prev;
+    return now < prev ? (uint64_t)diff + 0x100000000ull : diff;
+}
+
 #ifndef HGSS_PROFILE_OFF
 extern uint32_t kj_perf_counts[KJ_COUNT_COUNT];
 #define kj_perf_count(c, n) (kj_perf_counts[(c)] += (uint32_t)(n))
