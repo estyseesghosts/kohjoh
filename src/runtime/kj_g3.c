@@ -3999,7 +3999,11 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
                 return;
             }
 #else
-            e->key_misses = 0;
+            /* Hits must not reset key_misses: a list submitted twice per
+             * picture (capture + publish) would erase its capture-phase
+             * misses every frame and never reach the GPU-plan latch for
+             * material churn. The content-change reset and the retry
+             * reset (key_misses = 1) still bound the counter. */
             dl_replay(e, words, regen);
 #ifndef HGSS_PROFILE_OFF
             ++s_dl_hits;
