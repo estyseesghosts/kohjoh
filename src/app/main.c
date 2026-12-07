@@ -93,6 +93,14 @@ void NitroPort_PlatformThreadStarted(void) {
 
 bool kj_ctr_vblank(void) {
     kj_perf_vblank_begin();
+#ifndef HGSS_PROFILE_OFF
+    /* Services sub-stage (hot-path Defect 9): apt/input/audio-service
+     * segment, a subset of VBLANK_WAIT. The end read sits at the
+     * kj_audio_service joint below; the resync spin re-reads
+     * real_vblanks() every iteration, so one tick read at the joint
+     * cannot stale its deadline. No calls are reordered. */
+    const u64 services_start = kj_perf_now();
+#endif
     /* One owner of APT, once per V-blank (hgss-3ds pitfall: "APT has one
      * owner"). aptMainLoop handles HOME, sleep and the close request. */
     if (!aptMainLoop()) {
@@ -106,6 +114,9 @@ bool kj_ctr_vblank(void) {
         return false;
     }
     kj_audio_service();
+#ifndef HGSS_PROFILE_OFF
+    kj_perf_add(KJ_PERF_VB_SERVICES, kj_perf_now() - services_start);
+#endif
     /* One emulated DS V-blank per physical top-screen V-blank, locked to
      * the real V-blank count. */
     u32 real = real_vblanks();

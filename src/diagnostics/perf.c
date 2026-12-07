@@ -203,18 +203,20 @@ static void pmu_report_window(void) {
 static void report(void) {
     static const char *const names[KJ_PERF_STAGE_COUNT] = {
         "logic",   "capture", "vbl_wait", "g2d",       "g3d",        "gpu_wait",
-        "submit",  "publish", "pub_prep", "pub_draw",  "pub_rec",
+        "submit",  "publish", "pub_prep", "pub_draw",  "pub_rec", "vb_svc", "vb_upd",
     };
     static uint32_t sorted[WINDOW];
 
     for (int s = 0; s < KJ_PERF_STAGE_COUNT; ++s) {
-        if (s == KJ_PERF_CAPTURE) {
-            /* Sampled-frame percentiles (hot-path Defect 3): only the
+        if (s == KJ_PERF_CAPTURE || s == KJ_PERF_VB_UPDATE) {
+            /* Sampled-frame percentiles (hot-path Defects 3+9): only the
              * slots publish_end tagged as sampled carry a measurement;
-             * the rest are structural zeros. A percentile of sampled
-             * per-frame values needs no x16 factor -- that factor would
-             * convert a sampled sum into a full-window sum, which a
-             * percentile is not. Every other stage is unchanged. */
+             * the rest are structural zeros. VB_UPDATE (logic minus
+             * capture) is only meaningful on those same sampled frames,
+             * so it shares this branch. A percentile of sampled per-frame
+             * values needs no x16 factor -- that factor would convert a
+             * sampled sum into a full-window sum, which a percentile is
+             * not. Every other stage is unchanged. */
             static uint32_t sampled[WINDOW];
             unsigned n = 0;
             for (unsigned i = 0; i < WINDOW; ++i) {
@@ -327,6 +329,15 @@ void kj_perf_publish_end(uint32_t game_frame) {
     s_last_real = real;
     s_last_submit = now;
     kj_perf_add(KJ_PERF_PUBLISH, now - s_publish_start);
+    /* VB_UPDATE: non-capture logic on sampled frames (Defect 9). On
+     * unsampled frames the stored value is the full logic stage and the
+     * report's sampled branch excludes it. */
+    {
+        const uint32_t logic = s_frame_stage[KJ_PERF_LOGIC];
+        const uint32_t capture = s_frame_stage[KJ_PERF_CAPTURE];
+        s_frame_stage[KJ_PERF_VB_UPDATE] =
+            s_frame_capture_sampled ? (logic > capture ? logic - capture : 0u) : logic;
+    }
     /* kj_g3d_draw runs inside the screen draw: report g2d exclusive of it,
      * so logic + g2d + g3d + gpu_wait + submit is not double-counted. */
     {
