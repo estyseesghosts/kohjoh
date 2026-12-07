@@ -1,7 +1,14 @@
 /* Whole-block culling: replayed retained lists must draw exactly the
  * triangles of the uncached decoder that are not wholly outside a side
  * plane, and must drop some blocks that are. Run against KJ_DL_NO_CACHE
- * (no retained blocks, no culling) and compare the printed hashes. */
+ * (no retained blocks, no culling) and compare the printed hashes.
+ * Each list also ends with absolute state commands (material, palette,
+ * viewport, attr-pending, light colour) after its vertices, and a probe
+ * list with no state commands of its own follows the twelve lists: the
+ * probe's inherited colour/material/viewport are hashed, so a wholly
+ * culled list that fails to restore its exit state -- e.g. the
+ * whole-list cull shortcut (hot-path Defect 6) -- changes the hash
+ * against the uncached oracle. */
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -87,9 +94,36 @@ int main(void) {
                 lists[l][n++] = (next() & 0x1fffu) - 0x1000u;
             }
         }
+        /* Exit-state setters after the vertices: no following vertex in
+         * this list reads them, the next list/probe inherits them. */
+        lists[l][n++] = 0x30;
+        lists[l][n++] = 0x8000u | (0x1000u + l) | ((0x0c00u + l) << 16);
+        lists[l][n++] = 0x31;
+        lists[l][n++] = 0x1234u | (0x0a00u << 16) | (l & 1u ? 0x8000u : 0u);
+        lists[l][n++] = 0x2b;
+        lists[l][n++] = (l * 7u) & 0x1fffu;
+        lists[l][n++] = 0x60;
+        lists[l][n++] = (l * 3u) | ((l * 5u) << 8) | (100u << 16) | (200u << 24);
+        lists[l][n++] = 0x33;
+        lists[l][n++] = 0x4000u + l;
+        lists[l][n++] = 0x29;
+        lists[l][n++] = (l & 31u) << 16;
         lists[l][n++] = 0x41;
         sizes[l] = n;
     }
+    /* Probe: no colour/material/attr commands, so its first batch and
+     * vertex colours are whatever the twelfth list left behind. */
+    static uint32_t probe[32];
+    size_t pn = 0;
+    probe[pn++] = 0x40;
+    probe[pn++] = 0;
+    const int32_t pv[3][3] = {{-2048, -2048, -24576}, {2048, -2048, -24576}, {0, 2048, -24576}};
+    for (unsigned v = 0; v < 3; ++v) {
+        probe[pn++] = 0x23;
+        probe[pn++] = (uint32_t)(uint16_t)pv[v][0] | ((uint32_t)(uint16_t)pv[v][1] << 16);
+        probe[pn++] = (uint32_t)pv[v][2];
+    }
+    probe[pn++] = 0x41;
     const uint32_t proj[16] = {
         /* perspective-like: w = -z */
         4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, (uint32_t)-4096, (uint32_t)-4096, 0, 0, (uint32_t)-8192,
@@ -112,6 +146,9 @@ int main(void) {
             execute(0x1c, (const uint32_t[]){(uint32_t)tx, (uint32_t)ty, (uint32_t)(-6 * 4096)});
             NitroPort_GxFifoWords(lists[l], sizes[l]);
         }
+        execute(0x15, NULL);
+        execute(0x1c, (const uint32_t[]){0, 0, (uint32_t)(-6 * 4096)});
+        NitroPort_GxFifoWords(probe, pn);
         execute(0x50, (const uint32_t[]){0});
         const kj_g3_frame *f = kj_g3_take_frame();
         unsigned n = 0;
@@ -122,7 +159,7 @@ int main(void) {
                 const uint64_t h = tri_hash(f, batch, i, &outside);
                 ++total;
                 if (!outside) {
-                    tris[n++] = h ^ batch->tex_param;
+                    tris[n++] = h ^ batch->tex_param ^ batch->tex_pltt ^ batch->viewport;
                 }
             }
         }
