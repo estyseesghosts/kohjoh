@@ -27,6 +27,7 @@ int main(void) {
     kj_perf_publish_begin(11);
     kj_perf_add(KJ_PERF_G2D, 90);
     kj_perf_add(KJ_PERF_G3D, 60);
+    kj_perf_add(KJ_PERF_PUB_PREPARE, 7);
     tick = 401;
     refresh = 2;
     kj_perf_publish_end(2);
@@ -34,6 +35,7 @@ int main(void) {
     assert(s_game_active[1] == 280);
     assert(s_samples[KJ_PERF_LOGIC][0] == 180);
     assert(s_samples[KJ_PERF_G2D][0] == 30);
+    assert(s_samples[KJ_PERF_PUB_PREPARE][0] == 7);
     tick = 501;
     kj_perf_publish_begin(12);
     kj_perf_add(KJ_PERF_G2D, 80);

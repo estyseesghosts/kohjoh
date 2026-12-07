@@ -7,9 +7,13 @@
 /* Per-frame stage timing in ARM11 ticks. PUBLISH is the parent of G2D, G3D,
  * GPU_WAIT and SUBMIT: never add it to them. CAPTURE is a subset of LOGIC
  * (G3 FIFO capture/decode while a scene is being produced, measured in
- * NitroPort_GxFifoWords): never add it to LOGIC either. G2D is reported
- * exclusive of G3D (the 3D draw is nested in the screen draw). LOGIC
- * excludes V-blank waits. */
+ * NitroPort_GxFifoWords): never add it to LOGIC either. The PUB_* stages
+ * are report-only subsets of PUBLISH (hot-path Defect 8) and the VB_*
+ * stages subsets of LOGIC/VBLANK_WAIT (Defect 9): never added into their
+ * parents either, and [gamecpu] active sums are unchanged. New stages
+ * append before KJ_PERF_STAGE_COUNT only (perf_test indexes by name).
+ * G2D is reported exclusive of G3D (the 3D draw is nested in the screen
+ * draw). LOGIC excludes V-blank waits. */
 enum kj_perf_stage {
     KJ_PERF_LOGIC,
     KJ_PERF_CAPTURE,
@@ -19,6 +23,9 @@ enum kj_perf_stage {
     KJ_PERF_GPU_WAIT,
     KJ_PERF_SUBMIT,
     KJ_PERF_PUBLISH,
+    KJ_PERF_PUB_PREPARE,
+    KJ_PERF_PUB_DRAW,
+    KJ_PERF_PUB_RECORD,
     KJ_PERF_STAGE_COUNT
 };
 

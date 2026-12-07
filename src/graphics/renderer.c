@@ -515,11 +515,28 @@ void kj_ctr_publish_frame(const kj_frame_input *in) {
     C3D_FrameBegin(0); /* waits for the previous frame's GPU work */
 #ifndef HGSS_PROFILE_OFF
     kj_perf_add(KJ_PERF_GPU_WAIT, kj_perf_now() - t);
+    t = kj_perf_now();
 #endif
+    /* Report-only publish sub-stages (hot-path Defect 8): subsets of
+     * PUBLISH timed at the existing call boundaries, never added into
+     * the publish total (perf.c closes PUBLISH from publish_begin). The
+     * skipped-picture return above never reaches them, and add-at-close
+     * timing leaves no open segment for present_skipped to leak. */
     renderer_complete_previous_queue();
     renderer_prepare_frame(&f);
+#ifndef HGSS_PROFILE_OFF
+    kj_perf_add(KJ_PERF_PUB_PREPARE, kj_perf_now() - t);
+    t = kj_perf_now();
+#endif
     renderer_draw_screens(&f);
+#ifndef HGSS_PROFILE_OFF
+    kj_perf_add(KJ_PERF_PUB_DRAW, kj_perf_now() - t);
+    t = kj_perf_now();
+#endif
     renderer_record_submission(&f);
+#ifndef HGSS_PROFILE_OFF
+    kj_perf_add(KJ_PERF_PUB_RECORD, kj_perf_now() - t);
+#endif
 
 #ifndef HGSS_PROFILE_OFF
     t = kj_perf_now();
