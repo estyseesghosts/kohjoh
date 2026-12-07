@@ -262,3 +262,259 @@ PR #8 lesson).
    instrument decomp overlays (Defect 9 avoidable); sub-timers
    in our frame loop around overlay phases are the acceptable
    intermediate step.
+
+## Detailed hotspot analysis (2026-12-07, hg-04 run 5 + LOTUS segments)
+
+Budgets for scale: one 33.4 ms deadline = 8.95M ARM11 cycles at
+268 MHz (coffeepot performance.md: 4.47M cycles per 60fps frame).
+Steady street field at HEAD (hg-04 run 5, per picture): logic
+35.1 ms ≈ 9.4M cycles, of which capture 26.3 ms ≈ 7.05M cycles in
+FIFO handling; publish 11.3 ms. LOTUS segments (instruction model):
+street idle logic 8.86 ms (capture sampled 6.97), walk 9.35 ms
+(7.45), menu ≈ idle, interior idle logic 3.76 ms (capture 2.07,
+non-capture 2.19). Interior is not the street problem.
+
+### H1. Capture remainder: lookup + key compare + record (~36% of sampled FIFO ticks)
+
+What: `[g3sample]` (1/64 calls sampled) over a field window:
+total 74.6M ticks, decode 22.1M (30%), replay 27.5M (37%), and the
+unaccounted remainder ≈25M ticks (36%) covering everything else in
+`fifo_words_impl`/`NitroPort_GxFifoWords`: `dl_slot` hash+probe
+(kj_g3_dl_store.c:46, multiply-xor hash, ≤8 probes over the
+1024-entry array), pointer/count validation, `words_same` memcmp
+on suspected misses, `dl_key_diff` field compares, `dl_make_key`
+on misses, recording (`rec_command` per op, block open/close
+checks, verts/idx/events memcpy at finalize), plus the sampler's
+own overhead. Extrapolated ×64 over 517,200 calls/window this
+bucket is ≈10 ms/picture across capture+publish phases — the
+largest single slice, and the least split.
+
+Why it is hot: 862 FIFO calls/picture. Even 200 cycles of
+per-call overhead (hash, probe loop, branches, key compares on
+the ~200 hits/picture) × 862 ≈ 172k cycles ≈ 0.64 ms; recording
+misses pay word-count-proportional memcpys on top. The big-list
+tail is worse: `words_same` memcmp is count×4 bytes (a 3081-word
+list = 12 KB compare) and it runs on every suspected miss of
+every large list before the key compare is even reached.
+
+History guardrails: Step 3 measured this bucket's lookup part
+directly (diagnostic build with hit-check short-circuited bounds
+key matching + miss handling ≈160 µs/frame of capture in LOTUS)
+and reverted two lookup optimizations (last-entry memo: no
+change; fused double-hash: +4–5 µs/frame slower). The
+state-version stamp shortcut was rejected in writing: replay
+restores exit state without rewinding versions so stamps can
+false-hit, and the writer audit spans ~15 sites the fixture does
+not cover. Any remainder work that ignores those verdicts will
+re-buy them.
+
+Fix plan: (1) split the remainder with prof-only counters around
+lookup / key-diff / record inside the existing sampler — no new
+probes on unsampled calls (the PORT_NOW lesson: probes that
+dominate what they measure). (2) Only then optimize the indicted
+piece. (3) Gate: differential bit-identical, LOTUS capture delta,
+hardware capture p50 — kill if HW capture does not move.
+
+### H2. Live short-call decode (77% of calls)
+
+What: `decode_words_impl` (kj_g3.c:3591) per packed word: sum
+`need` over 4 opcodes from `s_param_count[256]`, completeness
+branch, per-op `rec_command` gate, `hot_command` dispatch
+(always_inline: VTX ops set `s_coord` then `fast_vertex`/
+`submit_vertex`; TEXCOORD/NORMAL trivial cases inline; everything
+else `execute()`), then param advance. `[dlcov]`: bypass words
+small 1,219,200 + split 1,042,800 per window never reach the DL
+cache; `[g3work]` live decodes 397,800/window. `[dltop]` (HW):
+1–14-word live lists aggregate decode ticks rivalling the
+biggest replay lists.
+
+Why hot: it's the interpreter tax on the majority path, and its
+working set competes for the 16 KiB I-cache with everything else
+in the frame. Coffeepot `cpu-optimization.md` cites kohjoh's own
+14.6 KiB decode loop (force-inlined vertex path) as the example
+of an emulator-invisible cliff: CPI 1.1 within 16 KiB of distinct
+code, 5.6 at 32 KiB, ~37-cycle miss penalty. `57e633c` shrank it
+to ~2 KiB of loop; D5's helper outlining then grew the *called*
+working set (decode 1428→1872 B + `set_normal_word` 2008 B in the
+normal ELF) — the revert (`06ea335`) restored the baseline shape.
+
+Fix plan: extend Step-2 whole-call dispatch (single complete
+command, `fifo_words_impl`) to packed words whose opcodes are all
+in the already-fast set (VTX/TEXCOORD/NORMAL/COLOR/BEGIN/END),
+keeping matrix ops on the generic path (Defect 5 avoidable:
+memoization candidate needs them centralized). Regression guard:
+`nm -S` decode-loop footprint budget (loop + inlined handlers
+must stay ≪16 KiB with headroom for submit/fast/texgen), PMU
+icache-miss line once `9679888` is hardware-verified, gate
+bit-identical. Kill criterion: HW icache misses or capture p50
+rise, revert.
+
+### H3. Same-words key-miss rebakes: 21 large lists/picture
+
+What: `[g3work]` counts 12,600/window of lists ≥512 words whose
+bytes are unchanged but whose key missed — geometry rebuilt for
+state churn. Each pays full live decode + recording (rec hooks,
+block bookkeeping, verts/idx/events memcpy into the entry) where
+a hit would pay key-compare + block appends. D2's plan latch only
+fires for *lit* lists (`lit && ++key_misses >= 2`, kj_g3.c record
+path); unlit churn (tex_param/texm on non-baked entries — lists
+whose texgen sources weren't captured, so `texgen_baked` stayed
+false) rebakes forever. `[dlkey]` only prints first-diff fields
+for lit misses, so the unlit majority is invisible today.
+
+Fix plan: (1) prof-only diagnostic: extend the `[dlkey]`
+first-diff print to large same-words misses regardless of lit
+(cap already exists) — one hardware run names the field(s).
+(2) Depending on the field: fix texsrc capture gaps (the
+pending-source asymmetries between `fast_vertex` and
+`submit_vertex` recording paths) or extend the plan escape to
+unlit churn with the same 64-picture retry bound. Guard: gate +
+HW `same_words_key_miss`/window counter must fall; kill if the
+plan path's per-vertex cost (H2's loop) eats the gain — measure
+`plan` calls and capture together, never one alone.
+
+### H4. Replay STATE-event execution (~1M ops/window)
+
+What: between blocks, `dl_replay_impl` executes STATE events via
+`replay_exec` → `execute()` → `execute_body` switch: BEGIN/END,
+material setters, viewport, attr-pending. `[g3work]` replay_ops
+1.24M/window; LOTUS `[g3prof]` ranks BEGIN/END #1/#2 aggregate
+(wrapper ~370 ticks/call inflates absolutes, counts are real:
+326,770 calls each per LOTUS window). D6 shortcuts only
+wholly-culled fixed-clip lists; every visible list pays all its
+state events every replay, twice per picture (capture+publish).
+
+Why hot: it's a switch dispatch + setter logic per event, and
+the FlushP list alone re-executes 63 words ~105×/picture (prior
+session: 6.42M sampled replay ticks/window for that one list —
+the reason pure-state snapshots exist). Mixed lists (state runs
+interleaved with blocks) get no snapshot help today.
+
+Fix plan: pure-prefix snapshots for mixed lists — accept a
+snapshot for the leading STATE-event run of a vertex list when
+`dl_pure_mask` proves it pure (absolute setters only, reads
+satisfied within the run), split at the first block-starting
+event exactly as the GLB prefix split does. Restore via the
+existing `dl_state_apply` (with its invalidations) and keep
+executing from the first block onward. Guard: `KJ_DL_VERIFY`
+replay-vs-live (it already verifies pure-state restores field by
+field), the D6 fixture's inherited-state probe, LOTUS state
+equality. Kill criterion: any verify mismatch or HW capture
+rise.
+
+### H5. Per-block cull tests (543,600 skips + 132,600 appends/window)
+
+What: `replay_visibility`→`box_visibility`: 4 planes × int64
+centre/extent math per block test. `cull_planes` itself is cached
+per `s_clip_version`+view generation, but the per-block arithmetic
+runs for every block of every partially-visible list (fixed-clip
+wholly-inside lists skip tests wholesale; wholly-outside fixed
+lists shortcut under D6). Coffeepot scene census: 72/124 batches
+wholly outside one plane in Goldenrod — the remaining tests are
+the straddling majority's per-block verdicts.
+
+Fix plan: memoise per (entry, block, `s_clip_version`) — sound
+by the same version argument the plane cache already uses.
+Static-camera frames (idle/menu/dialog — most of play) reuse one
+clip matrix across all lists, so hit rate should be high there
+and ~zero while walking; add a prof hit counter first and only
+keep the memo if static frames (the common case) actually hit.
+Watch the u32 version wrap argument: the plane cache already
+depends on it identically, so the memo adds no new correctness
+assumption beyond the existing one. Gate: cull fixture hashes in
+all four modes (cull/verify/uncached/no-cull) must stay equal.
+
+### H6. Block append (copy 22% of replay ticks)
+
+What: `dl_append_block` (kj_g3.c:2868): palette slot lookup,
+batch match/open, per-vertex 4-word copy with matrix-id rewrite,
+`vert_gmtx` store, per-index rebase `ix[i] = si[i] + v0`
+(5.69M indices/window). `[g3sample]` block_copy_ticks ≈6M per
+sampled window set, nested inside replay ticks.
+
+Why hot: it's streaming work over ~95 KB/picture of vertex data
+plus a scalar index loop — memory-bandwidth-shaped, not
+branch-shaped. The frame ABI (absolute uint16 indices) forces
+the rebase; pre-basing indices would change the renderer
+contract for every consumer.
+
+Fix plan: none structural until H5 reduces appends (every culled
+block is also an un-copied block). If PMU dcache numbers indict
+the copy streams after the D10 retest, revisit with
+`KJ_G3_REPLAY_DIAG`'s per-stage ticks (palette vs copy vs state
+vs tail) which already exist behind the diag define.
+
+### H7. Matrix operations (unranked on hardware)
+
+What: `mult_matrix`/`scale_matrix`/`translate_matrix` int64
+fixed-point in `execute_body` (0x18–0x1C), plus `clip_matrix()`
+recompute (16×16 mul) on first use after each clip change.
+LOTUS `[g3prof]`: MTX_SCALE 482 ticks/call, MULT_4x3 952
+(wrapper ~370 included), 164k–562k calls/window. Hardware share
+unknown — Defect 7's memoization (product cache keyed on op +
+params + effective source matrix, epoch bumped by every stack
+mutation *including* `dl_state_apply` restores) is specified in
+the hot-path plan and gated on the HW top-5 ranking. History
+guardrail: `read_matrix` reads from registers for some ops, so
+the key must cover the effective source, not just params — a
+stale-product leak is a silent wrong-matrix bug the gate's
+`matrix_diff` fixture exists to catch.
+
+### H8. Publish prepare — flat 1.98 ms (hardware), 732 µs (LOTUS)
+
+What: between `C3D_FrameBegin` and draw: `kj_gpu_quads_reset`,
+`kj_atlas_begin_frame`, `kj_g2d_begin_frame`, `kj_text_frame`,
+`kj_g3d_set_frame`, `kj_world_view_init_display`,
+`kj_tex_begin_frame`. The last calls
+`palette_generation_update`: up to 6 slots × 16 KiB `memcmp`
+against shadow snapshots *every publish* (96 KB streamed through
+a 16 KB D-cache, evicting capture's working set as a side
+effect), plus `memcpy` on change. Flat across interior/street/
+menu in both environments ⇒ fixed cost, not scene cost. Next
+step is the D8 pattern one level down: prof sub-timers per
+begin-frame call. Coffeepot's measured FrameEnd whole-heap flush
+(~90 µs/frame, `flushbench`) is explicitly *not* this bucket —
+compare first, as their renderer-architecture table says.
+
+### H9. Publish draw recording — 8.6 ms CPU vs 2.5 ms GPU P3D
+
+What: `kj_screen_draw` ×2: 3D batches 62,232/window ≈ 104/picture
+each paying citro3d bind/draw setup, plus 2D quads 514,800 bg +
+211,800 obj per window (~1,211 quads/picture in hitch lines) at
+g2d 1.45 ms. GPU P3D is 2.53 ms/picture, PPF 0.50, PSC 0.31 —
+the GPU starves behind CPU recording (`gpu_wait` 7 µs).
+Coffeepot renderer-architecture: batch by material first
+(already true in capture; `state skips` 183,696/window in the
+draw layer shows bind dedup working). Any change here is
+draw-order-sensitive: gate is pixel-identical held frames +
+capture p50, treated as a renderer project, not a micro-fix.
+
+### H10. Non-capture logic ≈8.8 ms (overlay update + hblank walk)
+
+What: `[ds]` hardware: hblank walk 1106 µs/game frame
+(`NitroPort_HBlankLinesOnce` in `kj_frame.c` publish path —
+per-scanline handlers armed by the game), timer sync 36 µs,
+sound pump 7 µs (services total `vb_svc` 27 µs), leaving
+≈7.6 ms of overlay field update (scripts, entities, animation,
+collision). Interior non-capture is 2.2 ms (LOTUS) — street
+entity density is the multiplier. Attribution inside the
+overlay does not exist yet and LOTUS GDB attach only stops at
+safe points (verified live: every sample lands in the vblank
+spin), so PC sampling must come from Azahar `gdbprof.py` (the
+tool that previously found the crypto hotspot patch 2006 then
+fixed) or frame-loop sub-timers around overlay phases.
+Defect 9's avoidable stands: no instrumentation inside decomp
+overlay code for this step.
+
+### Cross-cutting: the unmeasured cache question
+
+Every number above except PMU icache/dcache misses is now
+counted. The original 2.9× hardware-vs-emulator gap (Defect 0)
+is still attributed by hypothesis (16 KiB I-cache vs CITnLO's
+1-tick/instruction model, status.md:162) because the main-thread
+PMU line never fired on hardware. `9679888` fixes the enable
+path; the next hardware log either shows `[perf] pmu main`
+(misses per window, per capture ms) or the one-line
+unavailable diagnostic. Until then, H2/H4/H5/H6 sizing stays
+provisional — which is why each fix plan above starts with a
+counter, not a change.
