@@ -394,6 +394,9 @@ static uint32_t s_latched_light_gen;
 static kj_lighting s_latched_light;
 static int32_t s_latched_normal[3];
 static uint32_t s_normal_low, s_normal_high;
+/* Texgen source of the last TEXCOORD/NORMAL trigger: xyz, the raw
+ * texcoord in effect at trigger time, and the mode. */
+static int32_t s_texgen_pending[6];
 static uint32_t s_checked_lighting_gen;
 static bool s_gpu_context_ok;
 static struct {
@@ -541,6 +544,24 @@ static void texgen(const int32_t *source, int mode) {
         }
     }
 }
+
+/* Recording state (one list at a time; lists do not nest). Declared here,
+ * before submit_vertex, because recording captures texgen sources there. */
+typedef struct dl_rec {
+    bool active, bad, has_matrix, vecdep;
+    const uint32_t *base;
+    uint32_t events[DL_MAX_EVENTS];
+    uint32_t nevents;
+    dl_block blocks[DL_MAX_EVENTS];
+    uint32_t nblocks;
+    uint32_t block_v0, block_i0, block_b0; /* frame positions at block start */
+    uint32_t v0, i0;                       /* frame positions at list start */
+    int32_t texsrc[KJ_G3_MAX_VERTS][6];   /* per-vertex texgen source, raw, mode */
+    uint32_t ntexsrc;
+    bool texgen_bad, texgen_pending;
+} dl_rec;
+
+static dl_rec s_rec;
 
 /* ------------------------------------------------------- frame storage */
 
@@ -1085,6 +1106,33 @@ static void submit_vertex(void) {
         w[1] = (uint16_t)s_coord[2] | ((uint32_t)slot << 16) | (s_color_gpu ? s_normal_high : 0);
         w[2] = s_color_gpu ? s_normal_low : s_color_rgba;
         w[3] = (uint16_t)s_texcoord[0] | ((uint32_t)(uint16_t)s_texcoord[1] << 16);
+        if (s_rec.active) {
+            /* Capture the texgen source for this vertex so replay can
+             * regenerate texcoords under a changed texture matrix. The
+             * index is bounded by the vert_count check above. */
+            const unsigned mode = (unsigned)(s_tex_param >> 30);
+            int32_t *dst = s_rec.texsrc[n - s_rec.v0];
+
+            if (mode == 3) {
+                dst[0] = s_coord[0];
+                dst[1] = s_coord[1];
+                dst[2] = s_coord[2];
+                dst[3] = s_texcoord_raw[0];
+                dst[4] = s_texcoord_raw[1];
+                dst[5] = 3;
+            } else if (s_rec.texgen_pending) {
+                /* Baked texcoord came from the last TEXCOORD/NORMAL
+                 * trigger; reproduce exactly that source, the raw in
+                 * effect then, and its mode. */
+                memcpy(dst, s_texgen_pending, sizeof(*s_rec.texsrc));
+            } else {
+                /* No trigger yet in this list: the baked texcoord came
+                 * from inherited state we cannot reproduce. */
+                memset(dst, 0, sizeof(*s_rec.texsrc));
+                s_rec.texgen_bad = true;
+            }
+            s_rec.ntexsrc = (n - s_rec.v0) + 1u;
+        }
     }
     fb->vert_gmtx[n] = (uint16_t)gid;
     fb->vert_light[n] = s_color_gpu ? s_current_light_id : 0xFFFFu;
@@ -1549,6 +1597,15 @@ static void execute_body(unsigned op, const uint32_t *p) {
         if ((s_tex_param >> 30) == 2) {
             const int32_t src[3] = {sign_bits(p[0], 10) * 8, sign_bits(p[0] >> 10, 10) * 8,
                                     sign_bits(p[0] >> 20, 10) * 8};
+            s_texgen_pending[0] = src[0];
+            s_texgen_pending[1] = src[1];
+            s_texgen_pending[2] = src[2];
+            s_texgen_pending[3] = s_texcoord_raw[0];
+            s_texgen_pending[4] = s_texcoord_raw[1];
+            s_texgen_pending[5] = 2;
+            if (s_rec.active) {
+                s_rec.texgen_pending = true;
+            }
             texgen(src, 2);
         }
         if (s_attr & 0xF) {
@@ -1558,6 +1615,15 @@ static void execute_body(unsigned op, const uint32_t *p) {
     case 0x22:
         s_texcoord_raw[0] = sign_bits(p[0], 16);
         s_texcoord_raw[1] = sign_bits(p[0] >> 16, 16);
+        s_texgen_pending[0] = s_texcoord_raw[0];
+        s_texgen_pending[1] = s_texcoord_raw[1];
+        s_texgen_pending[2] = 0;
+        s_texgen_pending[3] = s_texcoord_raw[0];
+        s_texgen_pending[4] = s_texcoord_raw[1];
+        s_texgen_pending[5] = (s_tex_param >> 30) == 1 ? 1 : 0;
+        if (s_rec.active) {
+            s_rec.texgen_pending = true;
+        }
         if ((s_tex_param >> 30) == 1) {
             texgen(s_texcoord_raw, 1);
         } else {
@@ -1819,6 +1885,32 @@ static bool fast_vertex(void) {
             (uint16_t)s_coord[2] | ((uint32_t)s_slot_idx << 16) | (s_color_gpu ? s_normal_high : 0);
         w[2] = s_color_gpu ? s_normal_low : s_color_rgba;
         w[3] = (uint16_t)s_texcoord[0] | ((uint32_t)(uint16_t)s_texcoord[1] << 16);
+        if (s_rec.active) {
+            /* Same texgen-source capture as submit_vertex: decode reaches
+             * this fast path for most recorded vertices. */
+            const unsigned mode = (unsigned)(s_tex_param >> 30);
+            int32_t *dst = s_rec.texsrc[n - s_rec.v0];
+
+            if (mode == 3) {
+                dst[0] = s_coord[0];
+                dst[1] = s_coord[1];
+                dst[2] = s_coord[2];
+                dst[3] = s_texcoord_raw[0];
+                dst[4] = s_texcoord_raw[1];
+                dst[5] = 3;
+            } else if (s_rec.texgen_pending) {
+                /* Baked texcoord came from the last TEXCOORD/NORMAL
+                 * trigger; reproduce exactly that source, the raw in
+                 * effect then, and its mode. */
+                memcpy(dst, s_texgen_pending, sizeof(*s_rec.texsrc));
+            } else {
+                /* No trigger yet in this list: the baked texcoord came
+                 * from inherited state we cannot reproduce. */
+                memset(dst, 0, sizeof(*s_rec.texsrc));
+                s_rec.texgen_bad = true;
+            }
+            s_rec.ntexsrc = (n - s_rec.v0) + 1u;
+        }
     }
     fb->vert_gmtx[n] = (uint16_t)s_cur_gmtx;
     fb->vert_light[n] = s_color_gpu ? s_current_light_id : 0xFFFFu;
@@ -2054,18 +2146,6 @@ static u32 s_fifo_calls;
  * kj_g3_dl_internal.h boundary; kj_g3_dl_store.c owns the entry array and its
  * replacement policy. Live recording state stays here. */
 
-/* Recording state (one list at a time; lists do not nest). */
-typedef struct dl_rec {
-    bool active, bad, has_matrix, vecdep;
-    const uint32_t *base;
-    uint32_t events[DL_MAX_EVENTS];
-    uint32_t nevents;
-    dl_block blocks[DL_MAX_EVENTS];
-    uint32_t nblocks;
-    uint32_t block_v0, block_i0, block_b0; /* frame positions at block start */
-    uint32_t v0, i0;                       /* frame positions at list start */
-} dl_rec;
-
 /* All recordings live in one bump arena, flushed wholesale when full: no
  * per-list heap traffic (thousands of small malloc/free pairs a frame), and
  * no per-entry ownership to get wrong. The store module owns the arena
@@ -2089,7 +2169,6 @@ void kj_g3_shutdown(void) {
         s_buf[i].indices = NULL;
     }
 }
-static dl_rec s_rec;
 static uint32_t s_dl_hits, s_dl_misses, s_dl_uncacheable;
 #ifndef HGSS_PROFILE_OFF
 static uint32_t s_dl_plan_calls, s_dl_plan_words;
@@ -2534,6 +2613,57 @@ static bool dl_key_matches(const dl_key *k, bool lit, bool texgen, uint32_t read
     return !s_use_shininess || memcmp(k->shininess, s_shininess, sizeof(k->shininess)) == 0;
 }
 
+/* dl_key_matches with the texture-matrix compare removed. A texgen-baked
+ * entry replays its baked vertices and regenerates texcoords from the
+ * current matrix, so a matrix-only difference is not a miss; every other
+ * field the baked vertices depend on must still match exactly. Mirrors
+ * dl_key_matches field-for-field minus the texm block; keep the two in
+ * step. */
+static bool dl_key_matches_except_texm(const dl_key *k, bool lit, uint32_t reads) {
+    if (reads & DL_READS_COLOR) {
+        resolve_color();
+    }
+    if (k->attr_pending != s_attr_pending || k->attr != s_attr || k->tex_param != s_tex_param ||
+        k->tex_pltt != s_tex_pltt || k->viewport != s_viewport ||
+        k->mtx_mode != (uint32_t)s_mtx_mode) {
+        return false;
+    }
+    if ((reads & DL_READS_COLOR) && k->color != s_color) {
+        return false;
+    }
+    if ((reads & DL_READS_COORD) &&
+        (k->coord01 != ((uint16_t)s_coord[0] | ((uint32_t)(uint16_t)s_coord[1] << 16)) ||
+         k->coord2 != (uint16_t)s_coord[2])) {
+        return false;
+    }
+    if ((reads & DL_READS_TEXCOORD) &&
+        (memcmp(k->texcoord, s_texcoord, sizeof(k->texcoord)) != 0 ||
+         memcmp(k->texcoord_raw, s_texcoord_raw, sizeof(k->texcoord_raw)) != 0)) {
+        return false;
+    }
+    if (!lit) {
+        return true;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
+        if (memcmp(k->vec[i], s_vec.m[i], sizeof(k->vec[i])) != 0) {
+            return false;
+        }
+    }
+    if (memcmp(k->light_dir, s_light_dir, sizeof(k->light_dir)) != 0 ||
+        memcmp(k->light_half, s_light_half, sizeof(k->light_half)) != 0 ||
+        k->material[0] != s_diffuse || k->material[1] != s_ambient ||
+        k->material[2] != s_specular || k->material[3] != s_emission ||
+        k->use_shininess != s_use_shininess) {
+        return false;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        if (k->light_color[i] != s_light_color[i]) {
+            return false;
+        }
+    }
+    return !s_use_shininess || memcmp(k->shininess, s_shininess, sizeof(k->shininess)) == 0;
+}
+
 /* One lookup per eligible list on the FIFO path. The eight-probe replacement
  * policy and the entry array belong to the store; the caller keeps the
  * pointer-identity plus word-count validation next to the live decode state. */
@@ -2880,6 +3010,43 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
             if (!dl_append_block(e, b, &v0)) {
                 ++s_buf[s_build].frame.dropped_verts;
                 continue;
+            }
+            if (e->texgen_baked) {
+                /* Regenerate texcoords under the current texture matrix:
+                 * baked vertices carry record-time texcoords, which go
+                 * stale when only the matrix changed (the replay hit
+                 * condition guarantees nothing else did). Sources and the
+                 * raw texcoord in effect at record time were captured per
+                 * vertex, so regeneration is exact. */
+                uint32_t *w = (uint32_t *)&s_buf[s_build].verts[v0];
+
+                for (uint32_t i = 0; i < b->nverts; ++i) {
+                    const int32_t *src = e->texsrc[b->first_vert + i];
+
+                    if (src[5] == 0) {
+                        w[i * 4u + 3u] =
+                            (uint16_t)src[0] | ((uint32_t)(uint16_t)src[1] << 16);
+                    } else if (src[5] == 1) {
+                        texgen(src, 1);
+                        w[i * 4u + 3u] =
+                            (uint16_t)s_texcoord[0] | ((uint32_t)(uint16_t)s_texcoord[1] << 16);
+                    } else {
+                        /* Modes 2/3 bake texcoord from the source plus the
+                         * raw texcoord in effect at record time; replay
+                         * must use that stored raw, not the live one. */
+                        int32_t tc[2];
+
+                        for (unsigned j = 0; j < 2; ++j) {
+                            const int64_t v = (int64_t)src[0] * s_tex.m[0][j] +
+                                              (int64_t)src[1] * s_tex.m[1][j] +
+                                              (int64_t)src[2] * s_tex.m[2][j];
+
+                            tc[j] = saturate16((v >> 20) + src[3 + j]);
+                        }
+                        w[i * 4u + 3u] =
+                            (uint16_t)tc[0] | ((uint32_t)(uint16_t)tc[1] << 16);
+                    }
+                }
             }
 #ifndef HGSS_PROFILE_OFF
             ++s_work.block_appends;
@@ -3784,7 +3951,8 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
 #endif
     const size_t key_bytes = dl_key_size(lit, texgen, reads);
     if (e->recorded && e->lit == lit && e->texgen == texgen &&
-        dl_key_matches(&e->key, lit, texgen, reads)) {
+        (dl_key_matches(&e->key, lit, texgen, reads) ||
+         (e->texgen_baked && dl_key_matches_except_texm(&e->key, lit, reads)))) {
         frame_buf *fb = &s_buf[s_build];
         if (fb->frame.vert_count + dl_vertex_bound(e) <= KJ_G3_MAX_VERTS &&
             fb->frame.index_count + e->nidx <= KJ_G3_MAX_INDICES &&
@@ -3887,6 +4055,9 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     s_rec.active = s_rec.bad = s_rec.has_matrix = s_rec.vecdep = false;
     s_rec.nevents = 0;
     s_rec.nblocks = 0;
+    s_rec.ntexsrc = 0;
+    s_rec.texgen_bad = false;
+    s_rec.texgen_pending = false;
     s_rec.active = true;
     s_rec.base = words;
     s_rec.v0 = fb->frame.vert_count;
@@ -3977,6 +4148,16 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
         !dl_reserve((void **)&e->idx, &e->cap_idx, ni, 2u)) {
         dl_flush_all(); /* arena full: start over (re-recorded on later calls) */
         return;
+    }
+    /* Texgen entries keep per-vertex texgen sources so replay can
+     * regenerate texcoords under a changed texture matrix. Only when
+     * every recorded vertex captured a source; otherwise the entry
+     * keeps the ordinary rebake-on-matrix-change behavior. */
+    e->texgen_baked = false;
+    if (texgen && nv != 0 && !s_rec.texgen_bad && s_rec.ntexsrc == nv &&
+        dl_reserve((void **)&e->texsrc, &e->cap_texsrc, nv, (uint32_t)sizeof(*e->texsrc))) {
+        memcpy(e->texsrc, s_rec.texsrc, nv * sizeof(*e->texsrc));
+        e->texgen_baked = true;
     }
     memcpy(e->events, s_rec.events, s_rec.nevents * 4u);
     memcpy(e->blocks, s_rec.blocks, s_rec.nblocks * sizeof(dl_block));
