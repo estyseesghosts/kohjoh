@@ -113,6 +113,77 @@ static void record_game_logic(void) {
     }
 }
 
+/* Main-thread PMU window (hot-path Defect 10). Audio already programs
+ * its core with REG_0 = instruction-cache miss, REG_1 = data-cache read
+ * miss and the cycle counter (audio.c pmu_begin); this reuses those same
+ * event selections on this thread's counters and never resets or
+ * disables them: PERFCOUNTEROP_RESET from here would zero the shared
+ * counters audio's [sndpmu] windows read. Enable once, then read-only
+ * GET_VALUE deltas at window reports, so there is no per-frame SVC cost.
+ * Deltas are uint32_t arithmetic: the hardware counters wrap at 2^32
+ * (cycles every ~16 s at 268 MHz), so a window longer than that reports
+ * cycles modulo 2^32; the 600-publish windows keep this bounded and the
+ * miss counters far from wrapping. R_FAILED at enable (LOTUS/CITnLO does
+ * not implement the SVC) marks the counters unavailable and prints
+ * nothing -- no faked zeros; an all-zero delta (emulator stub) is likewise
+ * suppressed. The first window only establishes the baseline. */
+static void pmu_report_window(void) {
+#ifdef __3DS__
+    static bool tried;
+    static bool ready;
+    static uint32_t prev[3];
+    u64 values[3];
+    const unsigned regs[3] = {PERFCOUNTERREG_CORE_CYCLE_COUNTER, PERFCOUNTERREG_CORE_COUNT_REG_0,
+                              PERFCOUNTERREG_CORE_COUNT_REG_1};
+    if (!tried) {
+        u64 unused;
+        tried = true;
+        if (R_FAILED(svcControlPerformanceCounter(&unused, PERFCOUNTEROP_ENABLE, 0, 0))) {
+            return;
+        }
+        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_VIRTUAL_COUNTER_ENABLED, true, 0);
+        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
+                                     PERFCOUNTERREG_CORE_COUNT_REG_0,
+                                     PERFCOUNTEREVT_CORE_INST_CACHE_MISS);
+        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
+                                     PERFCOUNTERREG_CORE_COUNT_REG_1,
+                                     PERFCOUNTEREVT_CORE_DATA_CACHE_READ_MISS);
+        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
+                                     PERFCOUNTERREG_CORE_CYCLE_COUNTER,
+                                     PERFCOUNTEREVT_CORE_CYCLE_COUNT);
+        for (int i = 0; i < 3; ++i) {
+            if (R_FAILED(svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE,
+                                                      regs[i], 0))) {
+                return;
+            }
+            prev[i] = (uint32_t)values[i];
+        }
+        ready = true;
+        return;
+    }
+    if (!ready) {
+        return;
+    }
+    uint32_t delta[3];
+    bool any = false;
+    for (int i = 0; i < 3; ++i) {
+        if (R_FAILED(svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE, regs[i],
+                                                  0))) {
+            ready = false;
+            return;
+        }
+        delta[i] = (uint32_t)values[i] - prev[i];
+        prev[i] = (uint32_t)values[i];
+        any = any || delta[i] != 0;
+    }
+    if (any) {
+        kj_log("[perf] pmu main cycles %lu icache_miss %lu dcache_read_miss %lu per window "
+               "(read-only; audio counters never reset here)",
+               (unsigned long)delta[0], (unsigned long)delta[1], (unsigned long)delta[2]);
+    }
+#endif
+}
+
 static void report(void) {
     static const char *const names[KJ_PERF_STAGE_COUNT] = {
         "logic", "capture", "vbl_wait", "g2d", "g3d", "gpu_wait", "submit", "publish",
@@ -128,6 +199,7 @@ static void report(void) {
                (unsigned long)(sorted[WINDOW * 99 / 100] / TICKS_PER_US),
                (unsigned long)(sorted[WINDOW - 1] / TICKS_PER_US));
     }
+    pmu_report_window();
     memcpy(sorted, s_interval, sizeof(sorted));
     qsort(sorted, WINDOW, sizeof(sorted[0]), cmp_u32);
     kj_log(
