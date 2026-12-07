@@ -518,3 +518,75 @@ path; the next hardware log either shows `[perf] pmu main`
 unavailable diagnostic. Until then, H2/H4/H5/H6 sizing stays
 provisional — which is why each fix plan above starts with a
 counter, not a change.
+
+## hg-05 addendum (2026-12-07): PMU unlocks, release still unproven
+
+`hg-05.log` holds three runs: `52aaa14-dirty` release (pre-revert,
+D5 present), `06ea335-dirty` release (post-revert), and
+`06ea335-dirty-prof` (post-revert + `9679888` PMU fix; git order puts
+`9679888` before `06ea335`, so the stamp includes both).
+
+1. **PMU works.** Nine `[perf] pmu main` lines; no unavailable
+   line. Steady windows 5–10 (identical census every window):
+   cycles 3.510–3.539 G, icache_miss 37.82–38.04 M,
+   dcache_read_miss 37.75–37.85 M per 600-publish window =
+   5.86 M cycles, 63,238 icache misses and 62,997 dcache read
+   misses per picture. Coffeepot `icachebench` measured miss cost
+   ≈36.5 cycles on O3DS: ≈2.31 M stall cycles/picture ≈39% of
+   main-thread cycles (5.86 M/picture ≈21.9 ms at 268 MHz).
+   `[sndpmu]` deltas in the same run (~0.58 M icache misses per
+   9.4 s) bound any shared-counter audio contamination at ~5%.
+   Ramp corroborates footprint scaling: icache 9.0 M (w2, 412 KiB
+   retained) → 30.9 M → 35.0 M → 37.9 M steady (1688 KiB
+   retained). The cross-cutting hypothesis above is now measured,
+   not inferred — but at window granularity only; it cannot yet
+   allocate misses to decode/replay/remainder/publish buckets.
+2. **Steady state reproduced.** hg-05 prof windows 5–10 vs hg-04
+   run 5 windows 7–14 on byte-identical census (517,200 calls,
+   3,559,800 verts, 2,095,200 tris per window): logic 35.0 vs
+   35.1 ms, capture 26.3 vs 26.3 ms flat, `[g3sample]` decode
+   27.6% / replay 37.6% / remainder 34.8% (hg-04: 28.3/37.1/34.6),
+   copy 24.8% of replay, pub_prep 2.02–2.05 vs 1.98 ms,
+   hblank ≈1.10–1.14 ms/game frame. Publish moved +0.48 ms
+   (11.81 vs 11.33) driven by pub_draw 9.25 vs ~8.45 ms median —
+   layout noise class; do not chase it as a renderer signal.
+3. **Release question NOT closed by this log.** Release builds
+   strip all `[perf]`/`[frame]`/`[g3sample]` lines by design
+   (0 in both release runs), so no numeric release A/B exists.
+   The vblank-iteration rate (33.8/s pre-revert vs 59.1/s
+   post-revert) is suggestive but confounded by 278–381 s silent
+   tails (idle/sleep/input timing unknown). Prof capture is flat
+   pre/post revert (26.3 both): the prof build cannot see a
+   `PROFILE_OFF` layout effect — the PR #8 / `57e633c` failure
+   class with the instrumentation build as the blind oracle.
+   The owner's felt verdict on the post-revert release is the
+   only datum that closes D5; if still slow, the queued D2
+   plan-latching A/B is next, not more decode shaping.
+4. **Per-hotspot status vs hg-05:** H1 remainder 34.8% mean —
+   confirmed, still un-split (now known to contain stall time,
+   not just instructions). H2 decode — NULL-src short groups
+   9/20 dltop lines, 13.7 M of 16.0 M top-20 decode ticks;
+   icache/picture baseline now exists as the kill criterion.
+   H3 same-words 12,600/window steady, plan 0; dlkey still
+   lit-only (68 lit-1, 0 lit-0 prints) — widen-diagnostic still
+   owed. H4 top dltop line still the 63-word zero-copy list
+   (~22% of replay ticks); verify its path (snapshot+tail vs
+   vertex replay) before designing mixed-list prefix work.
+   H5 cull memo — still counter-first; a memo table adds
+   streamed data against a 63k-miss/picture budget, so PMU
+   downgrades it below footprint/traffic fixes. H6 copy share
+   unchanged; compulsory streaming lines (~3k/picture) vs 63k
+   total read misses indict reuse distance, not the copy loop.
+   H7 — no `[g3prof]` lines in hg-05 (wrong build); still
+   correctly gated. H8 pub_prep flat 2.02–2.05 ms incl. title
+   windows; pal compare exactly 38,400 KiB/window steady
+   (64 KiB/picture, copy 0) — suspect strengthened, sub-timer
+   split still owed. H9 pub_draw delta is layout noise until
+   measured on a release-representative build. H10 hblank
+   1.1 ms and non-capture ≈8.7 ms reproduced exactly.
+
+Revised order: (1) owner felt verdict on post-revert release;
+(2) remainder split counters; (3) pub_prep sub-timers;
+(4) widen `[dlkey]` to unlit large misses; (5) only then
+footprint/data-traffic fixes, each gated on icache+dcache
+misses per picture not rising (baselines: 63,238 / 62,997).
