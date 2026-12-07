@@ -2649,12 +2649,31 @@ static bool dl_key_matches(const dl_key *k, bool lit, bool texgen, uint32_t read
 
 /* One-pass hit test for the FIFO path: a full match, or a texgen-baked
  * entry whose only difference is the texture matrix (replay regenerates
- * texcoords from the current matrix). */
+ * texcoords from the current matrix). The classification comes from this
+ * same compare and is handed to replay as its regen flag: a full hit
+ * keeps the baked texcoords (static-texm frames are most of free roam,
+ * and regenerating them per vertex per replay was pure loss), while a
+ * texm-only hit regenerates. Deciding at replay time instead could
+ * disagree with this compare. *regen is set only on a texm-only hit. */
+static bool dl_key_hit_regen(const dl_key *k, bool lit, bool texgen, uint32_t reads,
+                             bool texgen_baked, bool *regen) {
+    const uint32_t diff = dl_key_diff(k, lit, texgen, reads, false);
+    if (diff == DL_KEY_DIFF_OTHER) {
+        *regen = false;
+        return false;
+    }
+    if (diff == DL_KEY_DIFF_TEXM && !texgen_baked) {
+        *regen = false;
+        return false;
+    }
+    *regen = diff == DL_KEY_DIFF_TEXM;
+    return true;
+}
+
 static bool dl_key_hit(const dl_key *k, bool lit, bool texgen, uint32_t reads,
                        bool texgen_baked) {
-    /* A texgen-baked entry regenerates texcoords from the current matrix,
-     * so the matrix itself needs no compare at all on this path. */
-    return dl_key_diff(k, lit, texgen, reads, texgen_baked) == 0;
+    bool regen = false;
+    return dl_key_hit_regen(k, lit, texgen, reads, texgen_baked, &regen);
 }
 
 /* dl_key_matches with the texture-matrix compare removed. A texgen-baked
@@ -2975,7 +2994,7 @@ static int replay_visibility(const int16_t lo[3], const int16_t hi[3]) {
 #endif
 #endif
 
-static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
+static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     uint32_t list_v0 = s_buf[s_build].frame.vert_count;
     uint32_t last_block_v0 = list_v0, last_block_rel = 0;
 #ifdef KJ_G3_CULL
@@ -3012,13 +3031,17 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
                 ++s_buf[s_build].frame.dropped_verts;
                 continue;
             }
-            if (e->texgen_baked) {
+            if (e->texgen_baked && regen) {
                 /* Regenerate texcoords under the current texture matrix:
                  * baked vertices carry record-time texcoords, which go
                  * stale when only the matrix changed (the replay hit
                  * condition guarantees nothing else did). Sources and the
                  * raw texcoord in effect at record time were captured per
-                 * vertex, so regeneration is exact. */
+                 * vertex, so regeneration is exact. On a full hit (regen
+                 * false, classified by dl_key_hit_regen) the baked
+                 * texcoords are already correct and this loop is skipped;
+                 * the gate stays after the append-success check above, and
+                 * the exit restore below stays unconditional either way. */
                 uint32_t *w = (uint32_t *)&s_buf[s_build].verts[v0];
 
                 for (uint32_t i = 0; i < b->nverts; ++i) {
@@ -3097,11 +3120,11 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words) {
 #endif
 }
 
-static void dl_replay(dl_entry *e, const uint32_t *words) {
+static void dl_replay(dl_entry *e, const uint32_t *words, bool regen) {
 #ifndef HGSS_PROFILE_OFF
     const u64 t = s_coarse_sample ? svcGetSystemTick() : 0;
 #endif
-    dl_replay_impl(e, words);
+    dl_replay_impl(e, words, regen);
 #ifndef HGSS_PROFILE_OFF
     if (s_coarse_sample) {
         s_coarse_replay += svcGetSystemTick() - t;
@@ -3961,8 +3984,9 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     const bool lit = e->needs_light || ((s_attr | s_attr_pending) & 0xFu) != 0;
 #endif
     const size_t key_bytes = dl_key_size(lit, texgen, reads);
+    bool regen = false;
     if (e->recorded && e->lit == lit && e->texgen == texgen &&
-        dl_key_hit(&e->key, lit, texgen, reads, e->texgen_baked)) {
+        dl_key_hit_regen(&e->key, lit, texgen, reads, e->texgen_baked, &regen)) {
         frame_buf *fb = &s_buf[s_build];
         if (fb->frame.vert_count + dl_vertex_bound(e) <= KJ_G3_MAX_VERTS &&
             fb->frame.index_count + e->nidx <= KJ_G3_MAX_INDICES &&
@@ -3971,12 +3995,12 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             if (s_capture_scene) {
                 verify = true;
             } else {
-                dl_replay(e, words);
+                dl_replay(e, words, regen);
                 return;
             }
 #else
             e->key_misses = 0;
-            dl_replay(e, words);
+            dl_replay(e, words, regen);
 #ifndef HGSS_PROFILE_OFF
             ++s_dl_hits;
             ++s_work.block_hits;
