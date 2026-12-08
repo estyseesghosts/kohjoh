@@ -40,13 +40,11 @@ enum kj_perf_count {
     KJ_COUNT_TEX_BYTES,  /* 3D texture bytes compared */
     KJ_COUNT_COUNT
 };
-/* 32-bit hardware counters wrap; a window under 32 s holds at most one
- * wrap of the cycle counter (2^32 cycles = 16.0 s at 268 MHz). Shared by
- * the PMU window report and the host test that pins the arithmetic. */
-static inline uint64_t kj_perf_counter_delta(uint32_t now, uint32_t prev) {
-    const uint32_t diff = now - prev;
-    return now < prev ? (uint64_t)diff + 0x100000000ull : diff;
-}
+/* 32-bit hardware counters wrap at 2^32 (16.0 s of cycles at 268 MHz).
+ * A span read at most one frame apart is far below one wrap, so the low
+ * 32 bits of the difference ARE the elapsed count (plain unsigned
+ * subtraction handles the wrap exactly). Longer intervals cannot be
+ * reconstructed from a truncated pair -- do not try; sample more often. */
 
 #ifndef HGSS_PROFILE_OFF
 extern uint32_t kj_perf_counts[KJ_COUNT_COUNT];
@@ -66,8 +64,15 @@ void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks);
 /* CAPTURE timing gate (hot-path Defect 3): true on a PRNG-strided 1/16
  * of game frames, stable within a frame; the stride advances in
  * record_game_logic, which both the publish and present-skipped paths
- * share, so skipped pictures advance it exactly like published ones. */
+ * share, so skipped pictures advance it exactly like published ones.
+ * KJ_MEASURE builds skip the sampled capture timing entirely. */
 bool kj_perf_capture_sampled(void);
+/* Boot-time PMU validation (prof builds, 3DS only): runs known-size
+ * straight-line loops and logs cycles and I-cache misses per call. If the
+ * 32 KiB loop does not miss an order of magnitude more per call than the
+ * 4 KiB one, the counters are not measuring what the session assumes and
+ * every PMU number in the run should be distrusted. */
+void kj_perf_pmu_selftest(void);
 
 #else
 #define kj_perf_count(c, n) ((void)0)
@@ -79,6 +84,7 @@ bool kj_perf_capture_sampled(void);
 #define kj_perf_now() (0ull)
 #define kj_perf_add(stage, ticks) ((void)0)
 #define kj_perf_capture_sampled() (false)
+#define kj_perf_pmu_selftest() ((void)0)
 #endif
 
 #endif
