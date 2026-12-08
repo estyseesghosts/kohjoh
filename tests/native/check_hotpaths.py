@@ -236,6 +236,14 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
         state[variant] = run([exe])
     assert len(set(state.values())) == 1, ('pure state-list snapshot changed DS state or pictures', state)
     print(f"PASS pure state lists: {state['cached']}, snapshot restores match execution (cached/CPU/verify/uncached)", flush=True)
+    texgen = {}
+    for variant, mode in [('cached', []), ('verify', ['-DKJ_DL_VERIFY']),
+                          ('uncached', ['-DKJ_DL_NO_CACHE'])]:
+        exe=tmp/'g3_texgen_test.exe'
+        run([*common,'-DHGSS_PROFILE_OFF',*mode,f'-DSOURCE="{source.as_posix()}"',root/'tests/native/g3_texgen_test.c','-o',exe])
+        texgen[variant] = run([exe])
+    assert len(set(texgen.values())) == 1, ('texgen source capture changed replayed texcoords', texgen)
+    print(f"PASS texgen sources: {texgen['cached']}", flush=True)
     exe=tmp/'perf_test.exe'
     run([*common,'-I',root/'src',root/'tests/native/perf_test.c','-o',exe])
     print(run([exe]))
