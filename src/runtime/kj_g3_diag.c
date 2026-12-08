@@ -85,11 +85,13 @@ void kj_g3_diag_log(const kj_g3_diag *d) {
                       (unsigned long)w->state_hits, (unsigned long)w->block_hits,
                       (unsigned long)w->plan_calls, (unsigned long)w->verify_hits);
         NitroPort_Log("[g3work] emitted verts %lu indices %lu; ops hot %lu replay %lu; "
-                      "block appends %lu cull skips %lu whole-list reuse %lu (counts, not time)",
+                      "block appends %lu cull skips %lu whole-list reuse %lu "
+                      "prefix snaps %lu hits %lu ops %lu (counts, not time)",
                       (unsigned long)w->emitted_verts, (unsigned long)w->emitted_indices,
                       (unsigned long)w->hot_ops, (unsigned long)w->replay_ops,
                       (unsigned long)w->block_appends, (unsigned long)w->block_cull_skips,
-                      (unsigned long)w->whole_list_reuse);
+                      (unsigned long)w->whole_list_reuse, (unsigned long)w->prefix_captures,
+                      (unsigned long)w->prefix_hits, (unsigned long)w->prefix_events);
         NitroPort_Log("[g3work] large lists with unchanged words but a missed key %lu "
                       "(geometry rebuilt for state churn, not new content)",
                       (unsigned long)w->same_words_key_miss);

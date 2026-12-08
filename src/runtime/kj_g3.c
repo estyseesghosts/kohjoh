@@ -3019,6 +3019,40 @@ static int replay_visibility(const int16_t lo[3], const int16_t hi[3]) {
 #endif
 #endif
 
+/* State prefix snapshots (see dl_state_replay for the state-only case):
+ * the leading state run of a mixed list restores through the same capture
+ * and apply. Declared here because dl_replay_impl runs blocks too. */
+static uint32_t dl_pure_mask(const uint32_t *w, size_t n, uint32_t *commands);
+static void dl_state_capture(dl_state *st, uint32_t mask, uint32_t commands);
+static void dl_state_apply(const dl_state *st);
+#ifdef KJ_DL_VERIFY
+static void dl_state_verify(const dl_state *st, const uint32_t *words);
+#endif
+
+/* Command-word offset where the first block starts (0: none). A word that
+ * mixes a state command before the first vertex-data command is not a
+ * prefix boundary the snapshot can cover, so it is refused. */
+static size_t dl_prefix_split(const uint32_t *words, size_t count) {
+    size_t i = 0;
+    while (i < count) {
+        const size_t at = i;
+        uint32_t cmds = words[i++];
+        bool only_nops = true;
+        for (unsigned k = 0; k < 4; ++k, cmds >>= 8) {
+            const unsigned op = cmds & 0xFFu;
+            if (op >= 0x20 && op <= 0x28) {
+                return only_nops ? at : 0;
+            }
+            if (s_param_count[op] > count - i) {
+                return 0;
+            }
+            i += s_param_count[op];
+            only_nops = only_nops && op == 0;
+        }
+    }
+    return 0;
+}
+
 static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     uint32_t list_v0 = s_buf[s_build].frame.vert_count;
     uint32_t last_block_v0 = list_v0, last_block_rel = 0;
@@ -3031,8 +3065,69 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
         list_vis = e->fixed_clip ? replay_visibility(e->lo, e->hi) : 0;
     }
 #endif
+    /* Leading state run: an identical prefix restores its end state instead
+     * of re-executing BEGIN/material/matrix setters through the dispatcher.
+     * dl_pure_mask proves the run is absolute setters only; the retained
+     * words are compared in full, so a changed command or parameter falls
+     * back to executing it and recapturing. */
+    uint32_t k = 0;
+    {
+        dl_state *st = e->snap;
+        const bool hit =
+            st != NULL && st->mask != 0 && memcmp(e->words, words, st->split * 4u) == 0;
+        if (hit) {
+#ifdef KJ_DL_VERIFY
+            for (; k < e->nevents; ++k) {
+                const uint32_t ev = e->events[k];
+                if ((ev & DL_EV_BLOCK) || (ev & 0xFFFFFu) >= st->split) {
+                    break;
+                }
+                replay_exec(ev >> 20, words + (ev & 0xFFFFFu));
+            }
+            dl_state_verify(st, words);
+#else
+            replay_apply(st);
+            k = st->first_tail;
+#ifndef HGSS_PROFILE_OFF
+            ++s_work.prefix_hits;
+            s_work.prefix_events += st->first_tail;
+#endif
+#endif
+        } else {
+            const size_t split = dl_prefix_split(words, e->count);
+            uint32_t commands = 0;
+            const uint32_t mask = split != 0 ? dl_pure_mask(words, split, &commands) : 0;
+            if (mask != 0 && st == NULL) {
+                st = e->snap = dl_alloc(sizeof(dl_state));
+            }
+            /* Execute exactly the events the prefix words cover: a state
+             * event at or after the split (ATTR/BEGIN/END can follow the
+             * last matrix command before the first block) is not part of
+             * the snapshot and must keep running on every hit. Offsets are
+             * non-decreasing in event order; a block event always follows
+             * one at or past the split, so the test is the same. */
+            for (; k < e->nevents; ++k) {
+                const uint32_t ev = e->events[k];
+                if ((ev & DL_EV_BLOCK) || (ev & 0xFFFFFu) >= split) {
+                    break;
+                }
+                replay_exec(ev >> 20, words + (ev & 0xFFFFFu));
+            }
+            if (st != NULL) {
+                st->mask = 0;
+                if (mask != 0) {
+                    dl_state_capture(st, mask, commands);
+                    st->split = (uint32_t)split;
+                    st->first_tail = k;
+#ifndef HGSS_PROFILE_OFF
+                    ++s_work.prefix_captures;
+#endif
+                }
+            }
+        }
+    }
 
-    for (uint32_t k = 0; k < e->nevents; ++k) {
+    for (; k < e->nevents; ++k) {
         const uint32_t ev = e->events[k];
         if (ev & DL_EV_BLOCK) {
             const dl_block *b = &e->blocks[ev & ~DL_EV_BLOCK];
@@ -3248,6 +3343,10 @@ static uint32_t dl_pure_mask(const uint32_t *w, size_t n, uint32_t *commands) {
             case 0x2B:
                 mask |= PS_PLTT;
                 break;
+            case 0x40:
+            case 0x41:
+                mask |= PS_BEGIN;
+                break;
             case 0x60:
                 mask |= PS_VP;
                 break;
@@ -3285,6 +3384,13 @@ static void dl_state_capture(dl_state *st, uint32_t mask, uint32_t commands) {
     st->tex_param = s_tex_param;
     st->tex_pltt = s_tex_pltt;
     st->viewport = s_viewport;
+    if (mask & PS_BEGIN) {
+        st->attr = s_attr;
+        st->primitive = s_primitive;
+        st->prim_count = s_prim_count;
+        st->strip_parity = s_strip_parity;
+        st->in_begin = s_in_begin;
+    }
 }
 
 /* The same end state and the same invalidations as executing the list. */
@@ -3365,6 +3471,22 @@ static void dl_state_apply(const dl_state *st) {
         s_viewport = st->viewport;
         material_changed();
     }
+    if (m & PS_BEGIN) {
+        /* BEGIN's pending-attribute transition, with the same invalidations;
+         * the assembly state is restored as BEGIN/END left it. */
+        if (s_attr != st->attr) {
+            if ((s_attr ^ st->attr) & 0xFu) {
+                normals_changed();
+            }
+            s_attr = st->attr;
+            material_changed();
+            update_color_rgba();
+        }
+        s_primitive = st->primitive;
+        s_prim_count = st->prim_count;
+        s_strip_parity = st->strip_parity;
+        s_in_begin = st->in_begin;
+    }
 }
 
 /* The last packed command word of a list: NNS rewrites the GLB's base
@@ -3402,7 +3524,11 @@ static void dl_state_verify(const dl_state *st, const uint32_t *words) {
         (!(m & PS_ATTR) || live.attr_pending == st->attr_pending) &&
         (!(m & PS_TEXP) || live.tex_param == st->tex_param) &&
         (!(m & PS_PLTT) || live.tex_pltt == st->tex_pltt) &&
-        (!(m & PS_VP) || live.viewport == st->viewport);
+        (!(m & PS_VP) || live.viewport == st->viewport) &&
+        (!(m & PS_BEGIN) || (live.attr == st->attr && live.primitive == st->primitive &&
+                             live.prim_count == st->prim_count &&
+                             live.strip_parity == st->strip_parity &&
+                             live.in_begin == st->in_begin));
     for (unsigned i = 0; i < 4; ++i) {
         same = same &&
                (!(m & (PS_LDIR << i)) ||
