@@ -143,8 +143,8 @@ int main(void) {
 #if !defined(HGSS_PROFILE_OFF) && !defined(KJ_G3_NO_CULL)
     /* The lazy whole-list snapshot must be captured after a culled replay and
      * then actually short-circuit later ones (proves the idea, not its cost). */
-    assert(s_cull_list_captures > 0);
-    assert(s_cull_list_hits > 0);
+    assert(s_work.cull_list_captures > 0);
+    assert(s_work.cull_list_hits > 0);
 #endif
     return 0;
 }
