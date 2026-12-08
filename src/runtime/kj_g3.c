@@ -2052,17 +2052,12 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
     /* Zero-parameter commands may point one past the end of a FIFO list. */
     const uint32_t v = op >= 0x20 && op <= 0x28 ? p[0] : 0;
     switch (op) {
-    /* Colour/normal/texcoord/begin/end dispatch (hot-path Defect 5):
-     * shared helpers, gated on !s_rec.active so recording keeps the
-     * generic loop and its rec_command hooks in order. The command is
-     * complete here (decode loop's need check, or Step 2's single-command
-     * guard in fifo_words_impl); s_fifo_need is drained before either. */
-    case 0x20:
-        if (s_rec.active) {
-            break;
-        }
-        set_color_word(v);
-        return;
+    /* Colour/normal/texcoord/begin/end (hot-path Defect 5): only the shapes
+     * the baseline decode loop had are kept. COLOR/BEGIN/END fast cases were
+     * added later, never shown to win, and grew the loop by ~570 bytes in
+     * the one function every FIFO word passes through -- the measured
+     * constraint is the 16 KiB I-cache (hg-09: fetch stalls are the largest
+     * single cost and ~90% of them are in capture). */
     case 0x22:
         /* Baseline inline shape kept deliberately: routing every
          * TEXCOORD through an outlined helper grew the decode loop and
@@ -2107,18 +2102,6 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
         if (s_attr & 0xF) {
             normal_color(v);
         }
-        return;
-    case 0x40:
-        if (s_rec.active) {
-            break;
-        }
-        begin_primitive_word(p[0]);
-        return;
-    case 0x41:
-        if (s_rec.active) {
-            break;
-        }
-        s_in_begin = false;
         return;
     default:
         break;
