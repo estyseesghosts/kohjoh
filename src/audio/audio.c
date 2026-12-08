@@ -80,6 +80,11 @@ static uint64_t s_pmu_dcache_read_miss;
      BIT(PERFCOUNTERREG_CORE_CYCLE_COUNTER))
 
 static void pmu_begin(void) {
+#ifdef KJ_PMU_STALL
+    /* Profiling variant: reg 1 counts fetch stalls, so audio leaves the
+     * counters to the main thread. [sndpmu] lines are absent by design. */
+    return;
+#else
     u64 unused;
 
     if (R_FAILED(svcControlPerformanceCounter(&unused, PERFCOUNTEROP_ENABLE, 0, 0))) {
@@ -96,6 +101,7 @@ static void pmu_begin(void) {
                                  PERFCOUNTEREVT_CORE_CYCLE_COUNT);
     svcControlPerformanceCounter(&unused, PERFCOUNTEROP_RESET, PMU_REGS, PMU_REGS);
     s_pmu = true;
+#endif
 }
 
 static void pmu_read(u64 *cycles, u64 *icache, u64 *dcache) {
@@ -114,6 +120,33 @@ static void pmu_end(void) {
         svcControlPerformanceCounter(&unused, PERFCOUNTEROP_DISABLE, 0, 0);
         s_pmu = false;
     }
+}
+
+/* Cumulative PMU totals of the mixer windows, for perf.c's window-aligned
+ * subtraction. These are 64-bit values on a 32-bit core updated by the
+ * audio thread: read each twice and keep it only when both reads agree,
+ * so a torn read cannot poison the subtraction. Zeros when the counters
+ * are unavailable (or in the fetch-stall variant, where audio does not
+ * program them). */
+void kj_audio_pmu_totals(uint64_t *cycles, uint64_t *icache, uint64_t *dcache) {
+    uint64_t c = 0, i = 0, d = 0;
+    const volatile uint64_t *pc = &s_pmu_cycles;
+    const volatile uint64_t *pi = &s_pmu_icache_miss;
+    const volatile uint64_t *pd = &s_pmu_dcache_read_miss;
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const uint64_t c0 = *pc, i0 = *pi, d0 = *pd;
+        const uint64_t c1 = *pc, i1 = *pi, d1 = *pd;
+        if (c0 == c1 && i0 == i1 && d0 == d1) {
+            c = c1;
+            i = i1;
+            d = d1;
+            break;
+        }
+    }
+    *cycles = c;
+    *icache = i;
+    *dcache = d;
 }
 
 /* Frames still to play: queued buffers, less what the DSP has played of the

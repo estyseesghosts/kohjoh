@@ -19,6 +19,7 @@
 
 #include "diagnostics/perf.h"
 
+#include "audio/audio.h"
 #include "diagnostics/log.h"
 
 #include <3ds.h>
@@ -30,6 +31,16 @@
 
 #define WINDOW 600u
 #define TICKS_PER_US (SYSCLOCK_ARM11 / 1000000u)
+
+/* PMU bucket boundaries, closed at frame boundaries (see pmu_boundary). */
+enum { PMU_BUCKET_LOGIC, PMU_BUCKET_WAIT, PMU_BUCKET_PUBLISH, PMU_BUCKET_COUNT };
+#ifdef __3DS__
+static void pmu_boundary(int next);
+static void pmu_report(void);
+#else
+#define pmu_boundary(next) ((void)0)
+#define pmu_report() ((void)0)
+#endif
 
 static uint32_t s_samples[KJ_PERF_STAGE_COUNT][WINDOW];
 static uint32_t s_frame_stage[KJ_PERF_STAGE_COUNT];
@@ -75,8 +86,15 @@ static bool s_frame_capture_sampled;
 static bool s_capture_in_window[WINDOW];
 
 bool kj_perf_capture_sampled(void) {
+#ifdef KJ_MEASURE
+    /* Measure build: the sampled capture timing is the prof build's most
+     * expensive probe (tick reads inside the FIFO path); the PMU buckets
+     * attribute the stages instead. */
+    return false;
+#else
     s_frame_capture_sampled = s_capture_sampled_frame;
     return s_frame_capture_sampled;
+#endif
 }
 
 void kj_perf_add(enum kj_perf_stage stage, uint64_t ticks) {
@@ -88,6 +106,7 @@ void kj_perf_vblank_begin(void) {
     if (s_logic_start != 0) {
         kj_perf_add(KJ_PERF_LOGIC, s_vblank_start - s_logic_start);
     }
+    pmu_boundary(PMU_BUCKET_WAIT);
 }
 
 void kj_perf_vblank_end(void) {
@@ -95,6 +114,7 @@ void kj_perf_vblank_end(void) {
     kj_perf_add(KJ_PERF_VBLANK_WAIT, now - s_vblank_start);
     s_logic_start = now;
     ++s_vblanks_since_publish;
+    pmu_boundary(PMU_BUCKET_LOGIC);
 }
 
 void kj_perf_publish_begin(uint32_t scene_serial) {
@@ -103,6 +123,7 @@ void kj_perf_publish_begin(uint32_t scene_serial) {
     if (s_logic_start != 0) {
         kj_perf_add(KJ_PERF_LOGIC, s_publish_start - s_logic_start);
     }
+    pmu_boundary(PMU_BUCKET_PUBLISH);
 }
 
 static int cmp_u32(const void *a, const void *b) {
@@ -138,90 +159,275 @@ static void record_game_logic(void) {
     }
 }
 
-/* Main-thread PMU window (hot-path Defect 10). Audio already programs
- * its core with REG_0 = instruction-cache miss, REG_1 = data-cache read
- * miss and the cycle counter (audio.c pmu_begin); this reuses those same
- * event selections on this thread's counters and never resets or
- * disables them: PERFCOUNTEROP_RESET from here would zero the shared
- * counters audio's [sndpmu] windows read. Enable once, then read-only
- * GET_VALUE deltas at window reports, so there is no per-frame SVC cost.
- * The hardware counters are 32-bit and wrap at 2^32 (cycles every ~16 s
- * at 268 MHz); a 600-publish window is ~29 s, so it contains exactly one
- * cycle-counter wrap, and the delta adds 2^32 when the value goes
- * backwards -- exact for windows under 32 s (two wraps). The miss
- * counters are far from wrapping at all. Programming is best-effort: audio
- * init already enabled the counters, and a second ENABLE from this
- * thread fails on hardware (hg-04 run 5: [sndpmu] healthy, this line
- * absent) -- availability is proven by the baseline GET_VALUE below,
- * not by ENABLE. A failed baseline (LOTUS/CITnLO does not implement
- * the SVC) logs one unavailable line with the result code and prints
- * no window lines -- no faked zeros; an all-zero delta (emulator stub)
- * is likewise suppressed. The first window only establishes the
- * baseline. */
-static void pmu_report_window(void) {
+/* Main-thread PMU accounting (hot-path Defect 10, corrected by the
+ * 2026-12-07 instrumentation review). The ARM11 counters are 32-bit;
+ * a 600-publish window is ~29 s = ~7.8 G cycles, so a value read only at
+ * window boundaries cannot be unwrapped (the truncated pair cannot tell
+ * 3.5 G from 7.8 G). Instead every read is at a frame boundary, at most
+ * one frame apart: the low 32 bits of the difference ARE the elapsed
+ * count, and they are summed into 64 bits. The sums are exact for any
+ * window length.
+ *
+ * The same reads attribute time to three buckets (logic work, V-blank
+ * wait, publish) so the misses can be assigned to stages, not just the
+ * window. Audio runs on this core and programs the same event registers
+ * (audio.c pmu_begin); its cumulative totals are subtracted from the
+ * window report, sampled at the same boundaries. The counters are never
+ * reset or disabled here: audio's [sndpmu] windows read the same
+ * registers. Programming is best-effort -- audio init may already have
+ * enabled them, and a second ENABLE fails on hardware (hg-04 run 5). A
+ * failed GET_VALUE logs one unavailable line and stops the buckets; an
+ * all-zero delta (emulator stub) prints zeros rather than being silently
+ * dropped, so a LOTUS run is visibly not hardware data.
+ *
+ * The back-to-back cost of a read triple is measured once per window and
+ * subtracted from the sums (a lower bound: boundary reads run cold).
+ * A span that disagrees with its full 64-bit difference marks the window
+ * invalid instead of silently reporting a wrapped number. */
+
+/* Exact span of a 32-bit PMU counter between two reads less than one wrap
+ * apart (plain unsigned subtraction handles the wrap). */
+static inline uint32_t pmu_span(uint32_t now, uint32_t prev) {
+    return now - prev;
+}
+
+/* A summed counter minus the measured cost of the reads that produced it,
+ * clamped at zero. */
+static inline uint64_t pmu_subtract(uint64_t sum, uint64_t per_read, uint32_t reads) {
+    const uint64_t cost = per_read * (uint64_t)reads;
+    return sum > cost ? sum - cost : 0;
+}
+
 #ifdef __3DS__
-    static bool tried;
-    static bool ready;
-    static uint32_t prev[3];
-    u64 values[3];
-    const unsigned regs[3] = {PERFCOUNTERREG_CORE_CYCLE_COUNTER, PERFCOUNTERREG_CORE_COUNT_REG_0,
-                              PERFCOUNTERREG_CORE_COUNT_REG_1};
-    if (!tried) {
-        u64 unused;
-        tried = true;
-        /* Best-effort: audio init may already have enabled these, and a
-         * second ENABLE fails on hardware. The baseline reads below are
-         * the availability test. */
-        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_ENABLE, 0, 0);
-        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_VIRTUAL_COUNTER_ENABLED, true, 0);
-        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
-                                     PERFCOUNTERREG_CORE_COUNT_REG_0,
-                                     PERFCOUNTEREVT_CORE_INST_CACHE_MISS);
-        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
-                                     PERFCOUNTERREG_CORE_COUNT_REG_1,
-                                     PERFCOUNTEREVT_CORE_DATA_CACHE_READ_MISS);
-        svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
-                                     PERFCOUNTERREG_CORE_CYCLE_COUNTER,
-                                     PERFCOUNTEREVT_CORE_CYCLE_COUNT);
-        for (int i = 0; i < 3; ++i) {
-            const Result rc = svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE,
-                                                           regs[i], 0);
-            if (R_FAILED(rc)) {
-                kj_log("[perf] pmu unavailable rc %08lx reg %d (main-thread counters skipped)",
-                       (unsigned long)rc, i);
-                return;
-            }
-            prev[i] = (uint32_t)values[i];
-        }
-        ready = true;
-        return;
-    }
-    if (!ready) {
-        return;
-    }
-    u64 delta[3];
-    bool any = false;
+
+enum { PMU_CYCLES, PMU_ICACHE, PMU_REG1 };
+
+#ifdef KJ_PMU_STALL
+/* Profiling variant: reg 1 counts fetch stalls instead of D-cache read
+ * misses, and audio leaves the counters to this thread (audio.c). */
+#define PMU_REG1_EVENT PERFCOUNTEREVT_CORE_STALL_BY_LACK_OF_INST
+#define PMU_REG1_NAME "fetch_stall"
+#else
+#define PMU_REG1_EVENT PERFCOUNTEREVT_CORE_DATA_CACHE_READ_MISS
+#define PMU_REG1_NAME "dcache_read_miss"
+#endif
+
+static const u32 s_pmu_regs[3] = {
+    PERFCOUNTERREG_CORE_CYCLE_COUNTER,
+    PERFCOUNTERREG_CORE_COUNT_REG_0,
+    PERFCOUNTERREG_CORE_COUNT_REG_1,
+};
+static u64 s_pmu_prev[3];
+static u64 s_pmu_sum[PMU_BUCKET_COUNT][3];
+static u64 s_pmu_audio_prev[3];
+static bool s_pmu_audio_base;
+static uint32_t s_pmu_reads;
+static int s_pmu_open = PMU_BUCKET_LOGIC;
+static bool s_pmu_ready;
+static bool s_pmu_failed;
+static bool s_pmu_invalid;
+static uint32_t s_pmu_windows;
+
+static bool pmu_read(u64 out[3]) {
     for (int i = 0; i < 3; ++i) {
-        if (R_FAILED(svcControlPerformanceCounter(&values[i], PERFCOUNTEROP_GET_VALUE, regs[i],
+        if (R_FAILED(svcControlPerformanceCounter(&out[i], PERFCOUNTEROP_GET_VALUE, s_pmu_regs[i],
                                                   0))) {
-            ready = false;
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Best effort: never resets, so audio's cumulative totals stay valid. */
+static void pmu_program(void) {
+    u64 unused;
+    svcControlPerformanceCounter(&unused, PERFCOUNTEROP_ENABLE, 0, 0);
+    svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_VIRTUAL_COUNTER_ENABLED, true, 0);
+    svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT, PERFCOUNTERREG_CORE_COUNT_REG_0,
+                                 PERFCOUNTEREVT_CORE_INST_CACHE_MISS);
+    svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT, PERFCOUNTERREG_CORE_COUNT_REG_1,
+                                 PMU_REG1_EVENT);
+    svcControlPerformanceCounter(&unused, PERFCOUNTEROP_SET_EVENT,
+                                 PERFCOUNTERREG_CORE_CYCLE_COUNTER,
+                                 PERFCOUNTEREVT_CORE_CYCLE_COUNT);
+}
+
+/* Close the open bucket and open `next`. */
+static void pmu_boundary(int next) {
+    if (s_pmu_failed) {
+        return;
+    }
+    if (!s_pmu_ready) {
+        pmu_program();
+        if (!pmu_read(s_pmu_prev)) {
+            kj_log("[perf] pmu unavailable (main-thread buckets skipped)");
+            s_pmu_failed = true;
             return;
         }
-        const uint32_t now = (uint32_t)values[i];
-        /* One wrap fits in a window under 32 s: add it back, or the cycle
-         * count is reported modulo 2^32 (hg-05: 3.52 G instead of 7.83 G). */
-        delta[i] = kj_perf_counter_delta(now, prev[i]);
-        prev[i] = now;
-        any = any || delta[i] != 0;
+        s_pmu_ready = true;
+        s_pmu_open = next;
+        kj_log("[perf] pmu buckets: reg0 icache_miss, reg1 %s, cycle counter", PMU_REG1_NAME);
+        return;
     }
-    if (any) {
-        kj_log("[perf] pmu main cycles %llu icache_miss %llu dcache_read_miss %llu per window "
-               "(read-only; audio counters never reset here)",
-               (unsigned long long)delta[0], (unsigned long long)delta[1],
-               (unsigned long long)delta[2]);
+    u64 now[3];
+    if (!pmu_read(now)) {
+        s_pmu_failed = true;
+        return;
     }
-#endif
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t d = pmu_span((uint32_t)now[i], (uint32_t)s_pmu_prev[i]);
+        /* A real 64-bit virtual counter must agree with the low-32 span
+         * inside one wrap; disagreement means an interval over 2^32. */
+        if (now[i] >= s_pmu_prev[i] && now[i] - s_pmu_prev[i] != d) {
+            s_pmu_invalid = true;
+        }
+        s_pmu_sum[s_pmu_open][i] += d;
+        s_pmu_prev[i] = now[i];
+    }
+    s_pmu_open = next;
+    ++s_pmu_reads;
 }
+
+static void pmu_report(void) {
+    if (!s_pmu_ready || s_pmu_failed) {
+        return;
+    }
+    /* Cost of one read triple, measured with the counters themselves. */
+    u64 a[3], b[3], junk[3];
+    if (!pmu_read(a)) {
+        return;
+    }
+    for (int i = 0; i < 64; ++i) {
+        if (!pmu_read(junk)) {
+            return;
+        }
+    }
+    if (!pmu_read(b)) {
+        return;
+    }
+    u64 probe[3];
+    for (int i = 0; i < 3; ++i) {
+        probe[i] = (uint64_t)pmu_span((uint32_t)b[i], (uint32_t)a[i]) / 64u;
+    }
+    /* The probe advanced the counters outside every bucket: rebaseline. */
+    if (!pmu_read(s_pmu_prev)) {
+        return;
+    }
+
+    u64 raw[3] = {0, 0, 0};
+    for (int k = 0; k < PMU_BUCKET_COUNT; ++k) {
+        for (int i = 0; i < 3; ++i) {
+            raw[i] += s_pmu_sum[k][i];
+        }
+    }
+    u64 audio[3] = {0, 0, 0}, audio_delta[3] = {0, 0, 0};
+    kj_audio_pmu_totals(&audio[0], &audio[1], &audio[2]);
+    if (s_pmu_audio_base) {
+        for (int i = 0; i < 3; ++i) {
+            audio_delta[i] = pmu_span((uint32_t)audio[i], (uint32_t)s_pmu_audio_prev[i]);
+        }
+    }
+    s_pmu_audio_base = true;
+    for (int i = 0; i < 3; ++i) {
+        s_pmu_audio_prev[i] = audio[i];
+    }
+    u64 net[3];
+    for (int i = 0; i < 3; ++i) {
+        net[i] = pmu_subtract(pmu_subtract(raw[i], probe[i], s_pmu_reads), audio_delta[i], 1);
+    }
+
+    ++s_pmu_windows;
+    kj_log("[perf] pmu buckets raw cyc/ic/%s: logic %llu/%llu/%llu wait %llu/%llu/%llu publish "
+           "%llu/%llu/%llu",
+           PMU_REG1_NAME, (unsigned long long)s_pmu_sum[PMU_BUCKET_LOGIC][0],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_LOGIC][1],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_LOGIC][2],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_WAIT][0],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_WAIT][1],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_WAIT][2],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_PUBLISH][0],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_PUBLISH][1],
+           (unsigned long long)s_pmu_sum[PMU_BUCKET_PUBLISH][2]);
+    kj_log("[perf] pmu window %lu raw cyc %llu ic %llu %s %llu | audio cyc %llu ic %llu dc %llu | "
+           "net cyc %llu ic %llu %s %llu | probe %llu/%llu/%llu x %lu | invalid %lu",
+           (unsigned long)s_pmu_windows, (unsigned long long)raw[0], (unsigned long long)raw[1],
+           PMU_REG1_NAME, (unsigned long long)raw[2], (unsigned long long)audio_delta[0],
+           (unsigned long long)audio_delta[1], (unsigned long long)audio_delta[2],
+           (unsigned long long)net[0], (unsigned long long)net[1], PMU_REG1_NAME,
+           (unsigned long long)net[2], (unsigned long long)probe[0], (unsigned long long)probe[1],
+           (unsigned long long)probe[2], (unsigned long)s_pmu_reads,
+           (unsigned long)s_pmu_invalid);
+
+    memset(s_pmu_sum, 0, sizeof(s_pmu_sum));
+    s_pmu_reads = 0;
+    s_pmu_invalid = false;
+}
+
+/* Boot-time validation of the counters against known code footprints
+ * (coffeepot ctr/benchmarks/icachebench: a loop that fits in the 16 KiB
+ * I-cache barely misses; a 32 KiB straight-line body must miss about once
+ * per 32-byte line). If the counters do not show that shape, the session's
+ * PMU numbers are not trustworthy and the log says so before any run. */
+#define KJ_PMU_STR2(x) #x
+#define KJ_PMU_STR(x) KJ_PMU_STR2(x)
+#define KJ_PMU_LOOP(name, kib)                                                                      \
+    __asm__(".pushsection .text,\"ax\",%progbits\n"                                                 \
+            ".arm\n.balign 32\n.type " #name ", %function\n.global " #name "\n" #name ":\n"         \
+            ".rept " KJ_PMU_STR(kib * 64) "\n"                                                      \
+            "add r0, r0, #1\nadd r1, r1, #1\n"                                                      \
+            "add r2, r2, #1\nadd r3, r3, #1\n"                                                      \
+            ".endr\nbx lr\n.size " #name ", . - " #name "\n.popsection\n");                         \
+    extern void name(void)
+
+KJ_PMU_LOOP(kj_pmu_loop_4k, 4);
+KJ_PMU_LOOP(kj_pmu_loop_32k, 32);
+
+void kj_perf_pmu_selftest(void) {
+    struct {
+        void (*fn)(void);
+        unsigned kib;
+        const char *name;
+    } const variants[2] = {{kj_pmu_loop_4k, 4, "4k"}, {kj_pmu_loop_32k, 32, "32k"}};
+    enum { CALLS = 32 };
+
+    pmu_program();
+    for (unsigned v = 0; v < 2; ++v) {
+        u64 c0, m0, c1, m1;
+        variants[v].fn(); /* warm up */
+        if (R_FAILED(svcControlPerformanceCounter(&c0, PERFCOUNTEROP_GET_VALUE,
+                                                  PERFCOUNTERREG_CORE_CYCLE_COUNTER, 0)) ||
+            R_FAILED(svcControlPerformanceCounter(&m0, PERFCOUNTEROP_GET_VALUE,
+                                                  PERFCOUNTERREG_CORE_COUNT_REG_0, 0))) {
+            kj_log("[pmuprobe] counters unavailable (selftest skipped)");
+            return;
+        }
+        for (int i = 0; i < CALLS; ++i) {
+            variants[v].fn();
+        }
+        if (R_FAILED(svcControlPerformanceCounter(&c1, PERFCOUNTEROP_GET_VALUE,
+                                                  PERFCOUNTERREG_CORE_CYCLE_COUNTER, 0)) ||
+            R_FAILED(svcControlPerformanceCounter(&m1, PERFCOUNTEROP_GET_VALUE,
+                                                  PERFCOUNTERREG_CORE_COUNT_REG_0, 0))) {
+            kj_log("[pmuprobe] counters unavailable (selftest skipped)");
+            return;
+        }
+        const uint32_t cycles = pmu_span((uint32_t)c1, (uint32_t)c0);
+        const uint32_t misses = pmu_span((uint32_t)m1, (uint32_t)m0);
+        const uint64_t insns = (uint64_t)CALLS * (variants[v].kib * 256u + 1u);
+        kj_log("[pmuprobe] %s loop: %lu cycles/call, %lu icache misses/call, %llu mcyc/insn "
+               "(expected: 4k ~0 misses, 32k ~1024 misses/call)",
+               variants[v].name, (unsigned long)(cycles / CALLS), (unsigned long)(misses / CALLS),
+               (unsigned long long)((uint64_t)cycles * 1000u / insns));
+    }
+}
+
+#endif /* __3DS__ */
+
+#ifndef __3DS__
+void kj_perf_pmu_selftest(void) {
+}
+#endif
+
 
 static void report(void) {
     static const char *const names[KJ_PERF_STAGE_COUNT] = {
@@ -266,7 +472,7 @@ static void report(void) {
                (unsigned long)(sorted[WINDOW * 99 / 100] / TICKS_PER_US),
                (unsigned long)(sorted[WINDOW - 1] / TICKS_PER_US));
     }
-    pmu_report_window();
+    pmu_report();
     memcpy(sorted, s_interval, sizeof(sorted));
     qsort(sorted, WINDOW, sizeof(sorted[0]), cmp_u32);
     kj_log(
@@ -335,6 +541,7 @@ static void note_hitch(uint32_t game_frame, uint32_t refreshes) {
 void kj_perf_present_skipped(uint32_t game_frame) {
     ++s_skipped;
     (void)game_frame;
+    pmu_boundary(PMU_BUCKET_LOGIC);
     kj_perf_add(KJ_PERF_PUBLISH, svcGetSystemTick() - s_publish_start);
     record_game_logic();
     s_frame_capture_sampled = false;
@@ -344,6 +551,7 @@ void kj_perf_present_skipped(uint32_t game_frame) {
 }
 
 void kj_perf_publish_end(uint32_t game_frame) {
+    pmu_boundary(PMU_BUCKET_LOGIC);
     const uint64_t now = svcGetSystemTick();
     const uint32_t real = C3D_FrameCounter(0);
     const uint32_t real_interval = s_any_publish ? real - s_last_real : 2u;

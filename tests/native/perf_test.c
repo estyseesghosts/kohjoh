@@ -49,11 +49,15 @@ int main(void) {
     kj_perf_publish_end(3);
     assert(s_hitches == 1 && s_hitch_g2d[0] == 30 && s_hitch_g3d[0] == 50);
     assert(s_hitch_scene[0] == 12);
-    /* PMU window deltas (Defect 10): a 32-bit counter wrap is restored, so a
-     * 29 s window reports true cycles (hg-05 read 3.52 G for 7.83 G). */
-    assert(kj_perf_counter_delta(0x100u, 0x0F0u) == 0x10u);
-    assert(kj_perf_counter_delta(0x10u, 0xFFFFFFF0u) == 0x100000020ull);
-    assert(kj_perf_counter_delta(0xFFFFFFF0u, 0xFFFFFFF0u) == 0);
+    /* PMU spans (Defect 10, corrected): a span shorter than one 32-bit
+     * wrap is exact by plain unsigned subtraction, including across the
+     * wrap; a truncated pair is never guessed into a longer interval. */
+    assert(pmu_span(0x100u, 0x0F0u) == 0x10u);
+    assert(pmu_span(0x10u, 0xFFFFFFF0u) == 0x20u);
+    assert(pmu_span(0xFFFFFFF0u, 0xFFFFFFF0u) == 0);
+    /* Probe-cost subtraction clamps at zero. */
+    assert(pmu_subtract(1000u, 10u, 50u) == 500u);
+    assert(pmu_subtract(100u, 10u, 50u) == 0u);
     /* Capture sampling (Defect 3): the PRNG stride advances once per
      * recorded game frame on BOTH the skipped and published paths, so
      * skipped pictures advance it identically. Roughly 1/16 of frames

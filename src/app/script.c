@@ -13,8 +13,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__3DS__)
+#include <3ds.h>
+#endif
+
 #define MAX_EVENTS 1024
 #define MAX_MARKS 64
+#define MAX_NOTES 32
 
 typedef struct event {
     uint32_t vblank;
@@ -30,10 +35,17 @@ typedef struct mark {
     bool dump;
 } mark;
 
+typedef struct note {
+    uint32_t frame;
+    char label[24];
+} note;
+
 static event s_events[MAX_EVENTS];
 static unsigned s_event_count;
 static mark s_marks[MAX_MARKS];
 static unsigned s_mark_count;
+static note s_notes[MAX_NOTES];
+static unsigned s_note_count;
 static uint32_t s_every = 10;
 static uint32_t s_end;
 static bool s_active;
@@ -100,12 +112,19 @@ static mark *mark_for(uint32_t frame) {
 void kj_script_load(const char *path) {
     FILE *f = fopen(path, "r");
     char line[256];
+    /* FNV-1a over the file as read: the log then identifies the exact
+     * script a run used (a stale or edited script is otherwise invisible). */
+    uint64_t digest = 1469598103934665603ull;
 
     if (f == NULL) {
         return;
     }
     s_active = true;
     while (fgets(line, sizeof(line), f) != NULL) {
+        for (const char *p = line; *p != '\0'; ++p) {
+            digest ^= (unsigned char)*p;
+            digest *= 1099511628211ull;
+        }
         char *hash = strchr(line, '#');
         if (hash != NULL) {
             *hash = '\0';
@@ -163,6 +182,22 @@ void kj_script_load(const char *path) {
                     m->seconds = b ? (uint32_t)strtoul(b, NULL, 10) : 5;
                 }
             }
+        } else if (strcmp(tok, "note:") == 0) {
+            /* `note: <vblank> <label>`: one log line at that V-blank with
+             * the wall tick, so a phase that stalled or diverged is
+             * visible in the log instead of only in the total time. */
+            char *fr = strtok(NULL, " \t\r\n");
+            char *label = strtok(NULL, " \t\r\n");
+            const char *end;
+            uint32_t frame;
+            if (fr != NULL && parse_decimal(fr, &end, &frame) && *end == '\0' &&
+                s_note_count < MAX_NOTES) {
+                note *n = &s_notes[s_note_count++];
+                n->frame = frame;
+                snprintf(n->label, sizeof(n->label), "%s", label != NULL ? label : "-");
+            } else {
+                kj_log("[script] ignored invalid note");
+            }
         } else if (s_event_count < MAX_EVENTS) {
             event parsed = {0};
             const char *end;
@@ -213,17 +248,32 @@ void kj_script_load(const char *path) {
             s_input_end = end;
         }
     }
-    kj_log("[script] %u input events, %u frame marks, every %lu, end %lu, debug 0x%lx",
-           s_event_count, s_mark_count, (unsigned long)s_every, (unsigned long)s_end,
-           (unsigned long)s_debug);
+    kj_log("[script] %u input events, %u frame marks, %u notes, every %lu, end %lu, debug 0x%lx, "
+           "hash %016llx",
+           s_event_count, s_mark_count, s_note_count, (unsigned long)s_every, (unsigned long)s_end,
+           (unsigned long)s_debug, (unsigned long long)digest);
 }
 
 bool kj_script_active(void) {
     return s_active;
 }
 
+static uint64_t script_tick(void) {
+#if defined(__3DS__)
+    return svcGetSystemTick();
+#else
+    return 0;
+#endif
+}
+
 bool kj_script_input(uint32_t vblank, uint16_t *keys, bool *touch, uint16_t *tx, uint16_t *ty) {
     s_now = vblank;
+    for (unsigned i = 0; i < s_note_count; ++i) {
+        if (s_notes[i].frame == vblank) {
+            kj_log("[script] note vblank %lu %s tick %llu", (unsigned long)vblank,
+                   s_notes[i].label, (unsigned long long)script_tick());
+        }
+    }
     /* Only a script with input events owns the pad: one that sets only
      * debug flags, marks or pacing leaves live input working. */
     if (!s_active || s_event_count == 0) {

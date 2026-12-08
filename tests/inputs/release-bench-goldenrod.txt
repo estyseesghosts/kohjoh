@@ -19,12 +19,19 @@ every: 10
 430 START
 440 START
 450 START
+note: 460 menu-inputs-done
 1800 A
 1820 A
 1840 A
+note: 1800 a-press
 2000-3200 -
 3200-3320 X
+note: 3200 x-press
 3560-3680 B
+note: 3560 b-walk
 4000-4960 LEFT B
+note: 4000 left-b-walk
 4960-5920 DOWN B
+note: 4960 down-b-walk
+note: 5920 walk-end
 end: 6000

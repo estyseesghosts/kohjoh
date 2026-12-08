@@ -246,6 +246,9 @@ int main(int argc, char **argv) {
     settings.birth_month = 1;
     settings.birth_day = 1;
 #ifndef HGSS_PROFILE_OFF
+    /* PMU self-test before any game work: known code footprints must show
+     * the documented miss shape, or this run's PMU numbers are invalid. */
+    kj_perf_pmu_selftest();
     {
         /* Calibration: ticks for a loop of known instruction count (4 per
          * iteration: add, subs, bne + one store), to read emulator timing. */
