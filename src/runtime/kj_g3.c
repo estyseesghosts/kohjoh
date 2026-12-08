@@ -124,7 +124,6 @@ static uint32_t s_clip_version = 1; /* bumps on every clip change */
 
 static void normals_changed(void);
 static void vec_changed(void);
-static void dl_state_apply(const dl_state *st);
 
 static void clip_changed(void) {
     s_clip_dirty = true;
@@ -2742,7 +2741,6 @@ static void dl_drop_recording(dl_entry *e) {
     e->recorded = false;
     e->command_plan = false;
     e->vertex_plan = false;
-    e->vertex_snap = false;
 }
 
 /* Room for need elements in *ptr: the existing storage if large enough. The
@@ -3034,29 +3032,6 @@ static int replay_visibility(const int16_t lo[3], const int16_t hi[3]) {
 #endif
 #endif
 
-/* Exit-state restore shared by the event-loop tail and the whole-list
- * cull shortcut: identical fields, identical prim rebasing. When no block
- * appended, last_block_v0/last_block_rel are the list-start defaults the
- * prim_verts formula below already handles. */
-static void dl_replay_tail_restore(dl_entry *e, uint32_t last_block_v0, uint32_t last_block_rel) {
-    s_color_gpu = s_color_pending = false;
-    s_color = e->exit.color;
-    memcpy(s_coord, e->exit.coord, sizeof(s_coord));
-    s_texcoord[0] = e->exit.texcoord[0];
-    s_texcoord[1] = e->exit.texcoord[1];
-    s_texcoord_raw[0] = e->exit.texcoord_raw[0];
-    s_texcoord_raw[1] = e->exit.texcoord_raw[1];
-    s_in_begin = e->exit.in_begin;
-    s_primitive = e->exit.primitive;
-    s_prim_count = e->exit.prim_count;
-    s_strip_parity = e->exit.strip_parity;
-    /* open primitives continue from the last block's vertices */
-    for (int i = 0; i < 4; ++i) {
-        s_prim_verts[i] = e->exit.prim_rel[i] - last_block_rel + last_block_v0;
-    }
-    update_color_rgba();
-}
-
 static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     uint32_t list_v0 = s_buf[s_build].frame.vert_count;
     uint32_t last_block_v0 = list_v0, last_block_rel = 0;
@@ -3067,29 +3042,6 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     int list_vis = 1;
     if (s_capture_scene && e->nblocks != 0) {
         list_vis = e->fixed_clip ? replay_visibility(e->lo, e->hi) : 0;
-    }
-    /* Whole-list shortcut (hot-path Defect 6): a fixed-clip list testing
-     * wholly outside, with a vertex snapshot and a closed primitive at
-     * exit, skips every event and block. The snapshot covers exactly the
-     * state groups the list wrote (captured at record finalize; lists
-     * containing matrix, light-vector or geometry-test events never get
-     * one), and the tail restore above it is the event loop's own. An
-     * open primitive never shortcuts: its last block must append so the
-     * strip continues from real vertices. Partially visible lists keep
-     * executing every state event in order. */
-    if (list_vis < 0 && e->vertex_snap && e->snap != NULL && !e->exit.in_begin &&
-        (e->reads[0] & DL_HAS_VERTEX_DATA) != 0) {
-#ifndef HGSS_PROFILE_OFF
-        s_cull_blocks += e->nblocks;
-        s_cull_verts += e->nverts;
-        for (uint32_t b = 0; b < e->nblocks; ++b) {
-            s_cull_tris += e->blocks[b].nidx / 3u;
-        }
-        s_work.block_cull_skips += e->nblocks;
-#endif
-        replay_apply(e->snap);
-        dl_replay_tail_restore(e, last_block_v0, last_block_rel);
-        return;
     }
 #endif
 
@@ -3183,7 +3135,22 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     const bool tail_timed = s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_TAIL;
     const u64 tail_start = tail_timed ? svcGetSystemTick() : 0;
 #endif
-    dl_replay_tail_restore(e, last_block_v0, last_block_rel);
+    s_color_gpu = s_color_pending = false;
+    s_color = e->exit.color;
+    memcpy(s_coord, e->exit.coord, sizeof(s_coord));
+    s_texcoord[0] = e->exit.texcoord[0];
+    s_texcoord[1] = e->exit.texcoord[1];
+    s_texcoord_raw[0] = e->exit.texcoord_raw[0];
+    s_texcoord_raw[1] = e->exit.texcoord_raw[1];
+    s_in_begin = e->exit.in_begin;
+    s_primitive = e->exit.primitive;
+    s_prim_count = e->exit.prim_count;
+    s_strip_parity = e->exit.strip_parity;
+    /* open primitives continue from the last block's vertices */
+    for (int i = 0; i < 4; ++i) {
+        s_prim_verts[i] = e->exit.prim_rel[i] - last_block_rel + last_block_v0;
+    }
+    update_color_rgba();
 #ifdef KJ_G3_REPLAY_DIAG
     if (tail_timed) {
         s_replay_tail_ticks += svcGetSystemTick() - tail_start;
@@ -3328,7 +3295,6 @@ static void dl_state_capture(dl_state *st, uint32_t mask, uint32_t commands) {
     }
     st->color = s_color;
     st->attr_pending = s_attr_pending;
-    st->attr = s_attr;
     st->tex_param = s_tex_param;
     st->tex_pltt = s_tex_pltt;
     st->viewport = s_viewport;
@@ -3399,15 +3365,6 @@ static void dl_state_apply(const dl_state *st) {
     }
     if (m & PS_ATTR) {
         s_attr_pending = st->attr_pending;
-    }
-    if ((m & PS_LIVE_ATTR) && s_attr != st->attr) {
-        /* The BEGIN transition the skipped events would have made. */
-        if ((s_attr ^ st->attr) & 0xFu) {
-            normals_changed();
-        }
-        s_attr = st->attr;
-        material_changed();
-        update_color_rgba();
     }
     if ((m & PS_TEXP) && s_tex_param != st->tex_param) {
         s_tex_param = st->tex_param;
@@ -3875,70 +3832,6 @@ static void vertex_plan(dl_entry *e, const uint32_t *words, size_t count) {
 #endif
 }
 
-#ifdef KJ_G3_CULL
-/* Written-state mask for a vertex list's cull snapshot, from its recorded
- * state events. False when the list contains an event the snapshot cannot
- * reproduce: matrix commands (excluded by fixed_clip anyway), light-vector
- * commands (their result depends on the entry vector matrix), SWAP, and
- * the geometry tests (game-visible register writes that must execute).
- * Every remaining state command is an absolute setter, so the recorded
- * end state equals what executing the events produces whenever the hit
- * key matched -- which the shortcut's replay already established. */
-static bool dl_vertex_snap_mask(const uint32_t *words, uint32_t *mask_out,
-                                uint32_t *commands_out) {
-    uint32_t mask = 0, commands = 0;
-    for (uint32_t k = 0; k < s_rec.nevents; ++k) {
-        const uint32_t ev = s_rec.events[k];
-        if (ev & DL_EV_BLOCK) {
-            continue;
-        }
-        const unsigned op = ev >> 20;
-        const uint32_t param = words[ev & 0xFFFFFu];
-        ++commands;
-        switch (op) {
-        case 0x29:
-            mask |= PS_ATTR;
-            break;
-        case 0x2A:
-            mask |= PS_TEXP;
-            break;
-        case 0x2B:
-            mask |= PS_PLTT;
-            break;
-        case 0x30:
-            mask |= PS_DIFAMB | ((param & 0x8000u) != 0 ? PS_COLOR : 0u);
-            break;
-        case 0x31:
-            mask |= PS_SPEEMI;
-            break;
-        case 0x33:
-            mask |= PS_LCOL << ((param >> 30) & 3u);
-            break;
-        case 0x34:
-            mask |= PS_SHIN;
-            break;
-        case 0x40:
-            mask |= PS_LIVE_ATTR;
-            break;
-        case 0x60:
-            mask |= PS_VP;
-            break;
-        case 0x41:
-            break; /* END: primitive state comes from the exit restore */
-        default:
-            if ((op >= 0x10 && op <= 0x1C) || op == 0x32 || op == 0x50 ||
-                (op >= 0x70 && op <= 0x72)) {
-                return false;
-            }
-            break;
-        }
-    }
-    *mask_out = mask;
-    *commands_out = commands;
-    return true;
-}
-#endif
-
 static void fifo_words_impl(const uint32_t *words, size_t count) {
 #ifndef HGSS_PROFILE_OFF
     ++s_fifo_calls;
@@ -4144,11 +4037,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
                 return;
             }
 #else
-            /* Hits must not reset key_misses: a list submitted twice per
-             * picture (capture + publish) would erase its capture-phase
-             * misses every frame and never reach the GPU-plan latch for
-             * material churn. The content-change reset and the retry
-             * reset (key_misses = 1) still bound the counter. */
+            e->key_misses = 0;
             dl_replay(e, words, regen);
 #ifndef HGSS_PROFILE_OFF
             ++s_dl_hits;
@@ -4397,24 +4286,6 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             return;
         }
     }
-#ifdef KJ_G3_CULL
-    /* End-state snapshot for the whole-list cull shortcut, captured after
-     * dl_capture_exit resolved the colour, so snap and exit agree. Only
-     * fixed-clip lists qualify (non-fixed lists have no valid union test:
-     * their clip matrix changes between blocks). Failure to reserve is
-     * not fatal -- the shortcut simply stays unused for this entry. */
-    e->vertex_snap = false;
-    if (e->fixed_clip && s_rec.nblocks != 0) {
-        uint32_t snap_mask = 0, snap_commands = 0;
-        if (dl_vertex_snap_mask(words, &snap_mask, &snap_commands) &&
-            dl_reserve((void **)&e->snap, &e->cap_snap, 1u, (uint32_t)sizeof(dl_state))) {
-            dl_state_capture(e->snap, snap_mask, snap_commands);
-            e->snap->split = 0;
-            e->snap->first_tail = 0;
-            e->vertex_snap = true;
-        }
-    }
-#endif
     e->recorded = true;
 }
 
