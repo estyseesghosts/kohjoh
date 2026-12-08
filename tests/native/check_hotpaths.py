@@ -218,11 +218,13 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
         lighting_hash = value
     print(f'PASS GPU lighting inputs: {lighting_hash}, canonical triangles/colours/texgen match original CPU oracle', flush=True)
     cull = {}
-    for variant, mode in [('cull', []), ('cull verify', ['-DKJ_DL_VERIFY']),
-                          ('uncached', ['-DKJ_DL_NO_CACHE']), ('no cull', ['-DKJ_G3_NO_CULL'])]:
+    for variant, mode in [('cull', ['-DHGSS_PROFILE_OFF']), ('cull profile', []),
+                          ('cull verify', ['-DHGSS_PROFILE_OFF', '-DKJ_DL_VERIFY']),
+                          ('uncached', ['-DHGSS_PROFILE_OFF', '-DKJ_DL_NO_CACHE']),
+                          ('no cull', ['-DHGSS_PROFILE_OFF', '-DKJ_G3_NO_CULL'])]:
         exe=tmp/'g3_cull_test.exe'
         flags = [x for x in common if x not in ('-DKJ_G3_NO_CULL', '-DKJ_G3_CPU_LIGHTING')]
-        run([*flags,'-DHGSS_PROFILE_OFF',*mode,f'-DSOURCE="{source.as_posix()}"',root/'tests/native/g3_cull_test.c','-o',exe])
+        run([*flags,*mode,f'-DSOURCE="{source.as_posix()}"',root/'tests/native/g3_cull_test.c','-o',exe])
         cull[variant] = subprocess.run([str(exe)], cwd=root, text=True, capture_output=True, check=True)
     assert len({r.stdout for r in cull.values()}) == 1, ('culling changed visible triangles', cull)
     assert cull['cull'].stderr != cull['uncached'].stderr, 'no retained block was culled'
