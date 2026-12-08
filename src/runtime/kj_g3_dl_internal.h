@@ -72,6 +72,9 @@ enum {
     PS_PLTT = 1u << 18,
     PS_VP = 1u << 19,
     PS_COLOR = 1u << 20,
+    /* BEGIN/END wrote the live polygon attribute and primitive assembly
+     * state (the attribute transition is a side effect, not just a field). */
+    PS_BEGIN = 1u << 21,
 };
 
 typedef struct dl_state {
@@ -86,6 +89,13 @@ typedef struct dl_state {
     bool use_shininess;
     uint32_t shininess[32];
     uint32_t attr_pending, tex_param, tex_pltt, viewport;
+    /* PS_BEGIN: the live attribute after BEGIN's pending transition, and
+     * the primitive state the following blocks assemble with. */
+    uint32_t attr;
+    int primitive;
+    uint32_t prim_count;
+    uint32_t strip_parity;
+    bool in_begin;
 } dl_state;
 
 typedef struct dl_entry {
@@ -137,7 +147,7 @@ typedef struct dl_entry {
     uint32_t nidx;
     uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
     uint32_t last_frame;
-    dl_state *snap; /* pure state list: its final state (arena) */
+    dl_state *snap; /* pure state list: final state; mixed list: leading state run */
 } dl_entry;
 
 /* The store is the only owner of the bump arena relationship. These mirror

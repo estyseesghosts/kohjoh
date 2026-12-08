@@ -79,6 +79,9 @@ typedef struct kj_g3_work {
     uint32_t emitted_verts, emitted_indices;
     uint32_t hot_ops, replay_ops;
     uint32_t block_appends, block_cull_skips, whole_list_reuse;
+    /* Mixed-list leading state run: snapshots captured and hits, and the
+     * state events a hit did not execute. */
+    uint32_t prefix_captures, prefix_hits, prefix_events;
     /* Large lists whose command words are byte-identical to the recording but
      * whose dependency key missed: geometry rebuilt due to state churn. */
     uint32_t same_words_key_miss;

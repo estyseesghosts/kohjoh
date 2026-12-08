@@ -1,7 +1,9 @@
-/* Texgen source capture: a recorded texgen list whose baked texcoord came
- * from a mode-0 TEXCOORD must regenerate that raw texcoord on a texture-matrix
- * hit, not a stale source from an earlier trigger; and a mode-0 TEXCOORD
- * before any trigger must still leave the entry bakeable. White-box: drives
+/* Texgen source capture and leading-state prefix snapshots: a recorded
+ * texgen list whose baked texcoord came from a mode-0 TEXCOORD must
+ * regenerate that raw texcoord on a texture-matrix hit, not a stale source
+ * from an earlier trigger; a mode-0 TEXCOORD before any trigger must still
+ * leave the entry bakeable; and a repeated mixed list restores its leading
+ * state run from the snapshot instead of re-executing it. White-box: drives
  * the static decoder state directly and asserts the replayed vertex bytes. */
 #include <assert.h>
 #include <stdarg.h>
@@ -15,6 +17,12 @@ unsigned char NitroPort_IoReg[0x1000];
 void NitroPort_Log(const char *fmt, ...) {
     assert(strstr(fmt, "MISMATCH") == NULL);
 }
+#ifndef HGSS_PROFILE_OFF
+static uint64_t mock_tick;
+uint64_t svcGetSystemTick(void) {
+    return ++mock_tick;
+}
+#endif
 
 /* The entry state the surrounding game stream would re-establish before
  * every submission of the same list: only keyed fields need to match. */
@@ -84,6 +92,7 @@ int main(void) {
 
     const uint32_t texm1[12] = {4096, 0, 0, 0, 4096, 0, 0, 0, 4096, 128, 64, 0};
     const uint32_t texm2[12] = {2048, 512, 0, 128, 4096, 0, 64, 0, 2048, 256, 128, 0};
+    const uint32_t texm3[12] = {4096, 0, 256, 0, 2048, 0, 32, 0, 4096, 64, 512, 0};
     entry_state(1u << 30);
     texture_matrix(texm1);
     NitroPort_GxFifoWords(list, n);
@@ -93,8 +102,25 @@ int main(void) {
     NitroPort_GxFifoWords(list, n);
     /* A texm-only hit replays from the captured sources. The vertex's baked
      * texcoord came from the mode-0 TEXCOORD, so it must regenerate to the
-     * raw bytes above regardless of the current texture matrix. */
+     * raw bytes above regardless of the current texture matrix. This call
+     * also captures the list's leading state run (BEGIN, TEXPARAM). */
     assert(vertex_st(0) == 0x33334444u);
+    entry_state(1u << 30);
+    texture_matrix(texm3);
+    NitroPort_GxFifoWords(list, n);
+    /* Third call: the leading state run is an identical prefix, restored
+     * from its snapshot instead of re-executed. */
+    assert(vertex_st(0) == 0x33334444u);
+#ifndef HGSS_PROFILE_OFF
+    assert(s_work.prefix_captures >= 1 && s_work.prefix_hits >= 1);
+    assert(s_work.prefix_events >= s_work.prefix_hits);
+#endif
+#if !defined(KJ_DL_NO_CACHE) && !defined(KJ_DL_VERIFY)
+    {
+        const dl_entry *e = dl_slot(list, (uint32_t)n);
+        assert(e != NULL && e->snap != NULL && e->snap->mask != 0 && e->snap->first_tail != 0);
+    }
+#endif
 
     /* B: a mode-0 TEXCOORD before any trigger must not poison the entry:
      * its texcoord is the raw bytes, which are capturable. Padded past
