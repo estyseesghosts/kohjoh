@@ -215,9 +215,10 @@ static void pmu_report_window(void) {
         any = any || delta[i] != 0;
     }
     if (any) {
-        kj_log("[perf] pmu main cycles %lu icache_miss %lu dcache_read_miss %lu per window "
+        kj_log("[perf] pmu main cycles %llu icache_miss %llu dcache_read_miss %llu per window "
                "(read-only; audio counters never reset here)",
-               (unsigned long)delta[0], (unsigned long)delta[1], (unsigned long)delta[2]);
+               (unsigned long long)delta[0], (unsigned long long)delta[1],
+               (unsigned long long)delta[2]);
     }
 #endif
 }
