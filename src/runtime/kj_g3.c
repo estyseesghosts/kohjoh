@@ -2061,8 +2061,12 @@ static inline __attribute__((always_inline)) void hot_command(unsigned op, const
     case 0x22:
         /* Baseline inline shape kept deliberately: routing every
          * TEXCOORD through an outlined helper grew the decode loop and
-         * regressed the release build on hardware (hg-04 audit). */
-        if ((s_tex_param >> 30) != 0) {
+         * regressed the release build on hardware (hg-04 audit). While a
+         * list is recording, the generic body must run: it also records
+         * the texgen source this trigger produced, and the fast path
+         * skipping that leaves a stale source (wrong regeneration) or
+         * marks the whole entry unbakeable. */
+        if ((s_tex_param >> 30) != 0 || s_rec.active) {
             break;
         }
         s_texcoord[0] = s_texcoord_raw[0] = (int16_t)v;
