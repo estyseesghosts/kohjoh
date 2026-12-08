@@ -79,9 +79,13 @@ typedef struct kj_g3_work {
     uint32_t emitted_verts, emitted_indices;
     uint32_t hot_ops, replay_ops;
     uint32_t block_appends, block_cull_skips, whole_list_reuse;
-    /* Mixed-list leading state run: snapshots captured and hits, and the
-     * state events a hit did not execute. */
-    uint32_t prefix_captures, prefix_hits, prefix_events;
+    /* Mixed-list leading state run: snapshots captured and hits, the state
+     * events a hit did not execute, and why a run was refused (no clean
+     * split at a vertex command / not made of absolute setters). */
+    uint32_t prefix_captures, prefix_hits, prefix_events, prefix_nosplit, prefix_impure;
+    /* Whole-list cull shortcut: snapshots captured lazily and shortcuts
+     * taken (their blocks are already in block_cull_skips). */
+    uint32_t cull_list_captures, cull_list_hits;
     /* Large lists whose command words are byte-identical to the recording but
      * whose dependency key missed: geometry rebuilt due to state churn. */
     uint32_t same_words_key_miss;
@@ -104,9 +108,6 @@ typedef struct kj_g3_diag {
     uint32_t layout_checks, layout_steps, layout_generic, layout_rebuilds, key_logs;
     uint32_t plan_calls, plan_words;
     uint32_t cull_tests, cull_blocks, cull_verts, cull_tris;
-    /* Whole-list cull shortcut: snapshots captured lazily and shortcuts taken
-     * (their blocks/verts/tris are already in the culled totals above). */
-    uint32_t cull_list_hits, cull_list_captures;
     uint32_t skipped_producers;
     uint64_t skipped_producer_fifo;
     uint32_t captured_scenes, discarded_scenes;

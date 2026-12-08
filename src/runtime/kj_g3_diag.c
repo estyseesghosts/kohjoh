@@ -86,22 +86,24 @@ void kj_g3_diag_log(const kj_g3_diag *d) {
                       (unsigned long)w->plan_calls, (unsigned long)w->verify_hits);
         NitroPort_Log("[g3work] emitted verts %lu indices %lu; ops hot %lu replay %lu; "
                       "block appends %lu cull skips %lu whole-list reuse %lu "
-                      "prefix snaps %lu hits %lu ops %lu (counts, not time)",
+                      "prefix snaps %lu hits %lu ops %lu nosplit %lu impure %lu "
+                      "cull-list snaps %lu hits %lu (counts, not time)",
                       (unsigned long)w->emitted_verts, (unsigned long)w->emitted_indices,
                       (unsigned long)w->hot_ops, (unsigned long)w->replay_ops,
                       (unsigned long)w->block_appends, (unsigned long)w->block_cull_skips,
                       (unsigned long)w->whole_list_reuse, (unsigned long)w->prefix_captures,
-                      (unsigned long)w->prefix_hits, (unsigned long)w->prefix_events);
+                      (unsigned long)w->prefix_hits, (unsigned long)w->prefix_events,
+                      (unsigned long)w->prefix_nosplit, (unsigned long)w->prefix_impure,
+                      (unsigned long)w->cull_list_captures, (unsigned long)w->cull_list_hits);
         NitroPort_Log("[g3work] large lists with unchanged words but a missed key %lu "
                       "(geometry rebuilt for state churn, not new content)",
                       (unsigned long)w->same_words_key_miss);
     }
 #ifdef KJ_G3_CULL
     NitroPort_Log("[g3cull] retained blocks tested %lu culled %lu (vertices %lu triangles %lu not "
-                  "copied or drawn); whole-list snaps %lu hits %lu",
+                  "copied or drawn)",
                   (unsigned long)d->cull_tests, (unsigned long)d->cull_blocks,
-                  (unsigned long)d->cull_verts, (unsigned long)d->cull_tris,
-                  (unsigned long)d->cull_list_captures, (unsigned long)d->cull_list_hits);
+                  (unsigned long)d->cull_verts, (unsigned long)d->cull_tris);
 #endif
     NitroPort_Log("[g3capture] producer skips %lu (FIFO words %llu); swapped scenes captured %lu "
                   "discarded %lu; "

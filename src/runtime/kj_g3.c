@@ -2928,7 +2928,6 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
 #ifdef KJ_G3_CULL
 #ifndef HGSS_PROFILE_OFF
 static uint32_t s_cull_tests, s_cull_blocks, s_cull_verts, s_cull_tris;
-static uint32_t s_cull_list_hits, s_cull_list_captures;
 #endif
 
 /* Side planes of the picture under the current clip matrix, as object-
@@ -3026,36 +3025,12 @@ static int replay_visibility(const int16_t lo[3], const int16_t hi[3]) {
 /* State prefix snapshots (see dl_state_replay for the state-only case):
  * the leading state run of a mixed list restores through the same capture
  * and apply. Declared here because dl_replay_impl runs blocks too. */
-static uint32_t dl_pure_mask(const uint32_t *w, size_t n, uint32_t *commands);
+static uint32_t dl_pure_mask(const uint32_t *w, size_t n, uint32_t *commands, size_t *end);
 static void dl_state_capture(dl_state *st, uint32_t mask, uint32_t commands);
 static void dl_state_apply(const dl_state *st);
 #ifdef KJ_DL_VERIFY
 static void dl_state_verify(const dl_state *st, const uint32_t *words);
 #endif
-
-/* Command-word offset where the first block starts (0: none). A word that
- * mixes a state command before the first vertex-data command is not a
- * prefix boundary the snapshot can cover, so it is refused. */
-static size_t dl_prefix_split(const uint32_t *words, size_t count) {
-    size_t i = 0;
-    while (i < count) {
-        const size_t at = i;
-        uint32_t cmds = words[i++];
-        bool only_nops = true;
-        for (unsigned k = 0; k < 4; ++k, cmds >>= 8) {
-            const unsigned op = cmds & 0xFFu;
-            if (op >= 0x20 && op <= 0x28) {
-                return only_nops ? at : 0;
-            }
-            if (s_param_count[op] > count - i) {
-                return 0;
-            }
-            i += s_param_count[op];
-            only_nops = only_nops && op == 0;
-        }
-    }
-    return 0;
-}
 
 /* Exit-state restore shared by the event-loop tail and the whole-list cull
  * shortcut: identical fields, identical prim rebasing. When no block
@@ -3165,7 +3140,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     if (list_vis < 0 && !e->exit.in_begin && (e->reads[0] & DL_HAS_VERTEX_DATA) != 0 &&
         e->cull_snap != NULL && e->cull_snap->mask != 0) {
 #ifndef HGSS_PROFILE_OFF
-        ++s_cull_list_hits;
+        ++s_work.cull_list_hits;
         s_cull_blocks += e->nblocks;
         s_cull_verts += e->nverts;
         for (uint32_t b = 0; b < e->nblocks; ++b) {
@@ -3207,19 +3182,25 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
 #endif
 #endif
         } else {
-            const size_t split = dl_prefix_split(words, e->count);
+            size_t split = 0;
             uint32_t commands = 0;
-            const uint32_t mask = split != 0 ? dl_pure_mask(words, split, &commands) : 0;
+            const uint32_t mask = dl_pure_mask(words, e->count, &commands, &split);
+#ifndef HGSS_PROFILE_OFF
+            if (split == 0) {
+                ++s_work.prefix_nosplit;
+            } else if (mask == 0) {
+                ++s_work.prefix_impure;
+            }
+#endif
             if (mask != 0 && st == NULL) {
                 st = e->snap = dl_alloc(sizeof(dl_state));
             }
             /* Execute exactly the events the prefix words cover: a state
-             * event at or after the split (ATTR/BEGIN/END can follow the
-             * last matrix command before the first block) is not part of
-             * the snapshot and must keep running on every hit. Offsets are
-             * non-decreasing in event order; a block event always follows
-             * one at or past the split, so the test is the same. */
-            for (; k < e->nevents; ++k) {
+             * event at or after the split is not part of the snapshot and
+             * must keep running on every hit. Offsets are non-decreasing in
+             * event order, so the first one at or past the split ends the
+             * run; block events always follow one. */
+            for (; mask != 0 && k < e->nevents; ++k) {
                 const uint32_t ev = e->events[k];
                 if ((ev & DL_EV_BLOCK) || (ev & 0xFFFFFu) >= split) {
                     break;
@@ -3339,7 +3320,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
             if (cs != NULL) {
                 dl_state_capture(cs, mask, commands);
 #ifndef HGSS_PROFILE_OFF
-                ++s_cull_list_captures;
+                ++s_work.cull_list_captures;
 #endif
             }
         }
@@ -3386,17 +3367,25 @@ static void dl_replay(dl_entry *e, const uint32_t *words, bool regen) {
  */
 
 /* The state groups a list writes, or 0 if any command reads DS state the
- * list has not written first (or is not a setter at all). */
-static uint32_t dl_pure_mask(const uint32_t *w, size_t n, uint32_t *commands) {
+ * list has not written first (or is not a setter at all). Stops at the first
+ * vertex-data command: for a mixed list the leading state run ends there and
+ * *end receives the offset of that command's parameters (the block start).
+ * For a state-only list no vertex command exists and *end stays 0. */
+static uint32_t dl_pure_mask(const uint32_t *w, size_t n, uint32_t *commands, size_t *end) {
     static const uint32_t target[4] = {PS_PROJ, PS_POS, PS_POS | PS_VEC, PS_TEX};
     uint32_t mask = 0, cmds = 0;
     int mode = -1;
     size_t i = 0;
+    *end = 0;
     while (i < n) {
         uint32_t ops = w[i++];
         for (unsigned k = 0; k < 4; ++k, ops >>= 8) {
             const unsigned op = ops & 0xFFu;
             const size_t params = s_param_count[op];
+            if (op >= 0x20 && op <= 0x28) {
+                *end = i;
+                return mask;
+            }
             if (params > n - i) {
                 return 0;
             }
@@ -3682,7 +3671,8 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
     } else {
         const size_t split = dl_last_command_word(words, count);
         uint32_t commands = 0;
-        const uint32_t mask = split != 0 ? dl_pure_mask(words, split, &commands) : 0;
+        size_t end = 0;
+        const uint32_t mask = split != 0 ? dl_pure_mask(words, split, &commands, &end) : 0;
         if (mask != 0 && st == NULL) {
             st = e->snap = dl_alloc(sizeof(dl_state));
         }
@@ -4619,8 +4609,6 @@ void kj_g3_diag_capture(kj_g3_diag *out) {
     out->cull_blocks = s_cull_blocks;
     out->cull_verts = s_cull_verts;
     out->cull_tris = s_cull_tris;
-    out->cull_list_hits = s_cull_list_hits;
-    out->cull_list_captures = s_cull_list_captures;
 #endif
     out->skipped_producers = s_skipped_producers;
     out->skipped_producer_fifo = s_skipped_producer_fifo;
@@ -4653,7 +4641,6 @@ void kj_g3_diag_reset(void) {
     memset(&s_work, 0, sizeof(s_work));
 #ifdef KJ_G3_CULL
     s_cull_tests = s_cull_blocks = s_cull_verts = s_cull_tris = 0;
-    s_cull_list_hits = s_cull_list_captures = 0;
 #endif
     s_captured_scenes = s_discarded_scenes = 0;
     s_skipped_producers = 0;
