@@ -148,6 +148,10 @@ typedef struct dl_entry {
     uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
     uint32_t last_frame;
     dl_state *snap; /* pure state list: final state; mixed list: leading state run */
+    /* Vertex list: end state captured at the end of a replay that already
+     * executed the list wholly outside the view. Separate from snap so a
+     * list alternating visible/culled keeps both. */
+    dl_state *cull_snap;
 } dl_entry;
 
 /* The store is the only owner of the bump arena relationship. These mirror

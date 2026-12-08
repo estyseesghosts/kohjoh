@@ -13,6 +13,12 @@ unsigned char NitroPort_IoReg[0x1000];
 void NitroPort_Log(const char *fmt, ...) {
     assert(strstr(fmt, "MISMATCH") == NULL);
 }
+#ifndef HGSS_PROFILE_OFF
+static uint64_t mock_tick;
+uint64_t svcGetSystemTick(void) {
+    return ++mock_tick;
+}
+#endif
 static uint32_t rng = 0x5eed1234u;
 
 static uint32_t next(void) {
@@ -134,5 +140,11 @@ int main(void) {
     }
     printf("visible %016llx\n", (unsigned long long)visible_hash);
     fprintf(stderr, "triangles %lu visible %lu\n", (unsigned long)total, (unsigned long)visible);
+#if !defined(HGSS_PROFILE_OFF) && !defined(KJ_G3_NO_CULL)
+    /* The lazy whole-list snapshot must be captured after a culled replay and
+     * then actually short-circuit later ones (proves the idea, not its cost). */
+    assert(s_cull_list_captures > 0);
+    assert(s_cull_list_hits > 0);
+#endif
     return 0;
 }

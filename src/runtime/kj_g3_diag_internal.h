@@ -104,6 +104,9 @@ typedef struct kj_g3_diag {
     uint32_t layout_checks, layout_steps, layout_generic, layout_rebuilds, key_logs;
     uint32_t plan_calls, plan_words;
     uint32_t cull_tests, cull_blocks, cull_verts, cull_tris;
+    /* Whole-list cull shortcut: snapshots captured lazily and shortcuts taken
+     * (their blocks/verts/tris are already in the culled totals above). */
+    uint32_t cull_list_hits, cull_list_captures;
     uint32_t skipped_producers;
     uint64_t skipped_producer_fifo;
     uint32_t captured_scenes, discarded_scenes;

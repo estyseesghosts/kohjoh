@@ -2724,6 +2724,9 @@ static void dl_drop_recording(dl_entry *e) {
     if (e->snap != NULL) {
         e->snap->mask = 0;
     }
+    if (e->cull_snap != NULL) {
+        e->cull_snap->mask = 0;
+    }
     e->nevents = e->nblocks = e->nverts = e->nidx = 0;
     e->recorded = false;
     e->command_plan = false;
@@ -2925,6 +2928,7 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
 #ifdef KJ_G3_CULL
 #ifndef HGSS_PROFILE_OFF
 static uint32_t s_cull_tests, s_cull_blocks, s_cull_verts, s_cull_tris;
+static uint32_t s_cull_list_hits, s_cull_list_captures;
 #endif
 
 /* Side planes of the picture under the current clip matrix, as object-
@@ -3053,6 +3057,94 @@ static size_t dl_prefix_split(const uint32_t *words, size_t count) {
     return 0;
 }
 
+/* Exit-state restore shared by the event-loop tail and the whole-list cull
+ * shortcut: identical fields, identical prim rebasing. When no block
+ * appended, last_block_v0/last_block_rel are the list-start defaults the
+ * prim_verts formula already handles. */
+static void dl_replay_tail_restore(dl_entry *e, uint32_t last_block_v0, uint32_t last_block_rel) {
+    s_color_gpu = s_color_pending = false;
+    s_color = e->exit.color;
+    memcpy(s_coord, e->exit.coord, sizeof(s_coord));
+    s_texcoord[0] = e->exit.texcoord[0];
+    s_texcoord[1] = e->exit.texcoord[1];
+    s_texcoord_raw[0] = e->exit.texcoord_raw[0];
+    s_texcoord_raw[1] = e->exit.texcoord_raw[1];
+    s_in_begin = e->exit.in_begin;
+    s_primitive = e->exit.primitive;
+    s_prim_count = e->exit.prim_count;
+    s_strip_parity = e->exit.strip_parity;
+    /* open primitives continue from the last block's vertices */
+    for (int i = 0; i < 4; ++i) {
+        s_prim_verts[i] = e->exit.prim_rel[i] - last_block_rel + last_block_v0;
+    }
+    update_color_rgba();
+}
+
+#ifdef KJ_G3_CULL
+/* Written-state mask for the whole-list cull snapshot, from the recorded
+ * events. False when an event's result cannot be reproduced from a snapshot:
+ * matrix and stack commands (a fixed-clip list has none), light vectors (they
+ * read the entry vector matrix), SWAP, and the geometry tests (game-visible
+ * register writes that must execute). Every admitted command is an absolute
+ * setter, so the captured end state equals executing the events whenever the
+ * hit key matched -- which is what put us on this replay. */
+static bool dl_cull_snap_mask(const dl_entry *e, const uint32_t *words, uint32_t *mask_out,
+                              uint32_t *commands_out) {
+    uint32_t mask = 0, commands = 0;
+    for (uint32_t k = 0; k < e->nevents; ++k) {
+        const uint32_t ev = e->events[k];
+        if (ev & DL_EV_BLOCK) {
+            continue;
+        }
+        const unsigned op = ev >> 20;
+        const uint32_t param = words[ev & 0xFFFFFu];
+        ++commands;
+        switch (op) {
+        case 0x20:
+            mask |= PS_COLOR;
+            break;
+        case 0x29:
+            mask |= PS_ATTR;
+            break;
+        case 0x2A:
+            mask |= PS_TEXP;
+            break;
+        case 0x2B:
+            mask |= PS_PLTT;
+            break;
+        case 0x30:
+            mask |= PS_DIFAMB | ((param & 0x8000u) != 0 ? PS_COLOR : 0u);
+            break;
+        case 0x31:
+            mask |= PS_SPEEMI;
+            break;
+        case 0x33:
+            mask |= PS_LCOL << ((param >> 30) & 3u);
+            break;
+        case 0x34:
+            mask |= PS_SHIN;
+            break;
+        case 0x40:
+        case 0x41:
+            mask |= PS_BEGIN;
+            break;
+        case 0x60:
+            mask |= PS_VP;
+            break;
+        default:
+            if ((op >= 0x10 && op <= 0x1C) || op == 0x32 || op == 0x50 ||
+                (op >= 0x70 && op <= 0x72)) {
+                return false;
+            }
+            break;
+        }
+    }
+    *mask_out = mask;
+    *commands_out = commands;
+    return true;
+}
+#endif
+
 static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     uint32_t list_v0 = s_buf[s_build].frame.vert_count;
     uint32_t last_block_v0 = list_v0, last_block_rel = 0;
@@ -3063,6 +3155,27 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     int list_vis = 1;
     if (s_capture_scene && e->nblocks != 0) {
         list_vis = e->fixed_clip ? replay_visibility(e->lo, e->hi) : 0;
+    }
+    /* Lazy whole-list cull (the anti-D6): the snapshot is captured only at
+     * the end of a replay that already executed the list wholly outside, so
+     * nothing is paid at record time. A later wholly-culled replay restores
+     * it instead of re-executing every state event and re-testing every
+     * block. An open primitive never shortcuts: its last block must append
+     * so the strip continues from real vertices. */
+    if (list_vis < 0 && !e->exit.in_begin && (e->reads[0] & DL_HAS_VERTEX_DATA) != 0 &&
+        e->cull_snap != NULL && e->cull_snap->mask != 0) {
+#ifndef HGSS_PROFILE_OFF
+        ++s_cull_list_hits;
+        s_cull_blocks += e->nblocks;
+        s_cull_verts += e->nverts;
+        for (uint32_t b = 0; b < e->nblocks; ++b) {
+            s_cull_tris += e->blocks[b].nidx / 3u;
+        }
+        s_work.block_cull_skips += e->nblocks;
+#endif
+        replay_apply(e->cull_snap);
+        dl_replay_tail_restore(e, last_block_v0, last_block_rel);
+        return;
     }
 #endif
     /* Leading state run: an identical prefix restores its end state instead
@@ -3213,26 +3326,30 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
 #endif
         return;
     }
+#ifdef KJ_G3_CULL
+    /* Capture the end state after a replay that already ran the list wholly
+     * outside; the next such replay takes the shortcut above. */
+    if (list_vis < 0 && !e->exit.in_begin && (e->cull_snap == NULL || e->cull_snap->mask == 0)) {
+        uint32_t mask = 0, commands = 0;
+        if (dl_cull_snap_mask(e, words, &mask, &commands)) {
+            dl_state *cs = e->cull_snap;
+            if (cs == NULL) {
+                cs = e->cull_snap = dl_alloc(sizeof(dl_state));
+            }
+            if (cs != NULL) {
+                dl_state_capture(cs, mask, commands);
+#ifndef HGSS_PROFILE_OFF
+                ++s_cull_list_captures;
+#endif
+            }
+        }
+    }
+#endif
 #ifdef KJ_G3_REPLAY_DIAG
     const bool tail_timed = s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_TAIL;
     const u64 tail_start = tail_timed ? svcGetSystemTick() : 0;
 #endif
-    s_color_gpu = s_color_pending = false;
-    s_color = e->exit.color;
-    memcpy(s_coord, e->exit.coord, sizeof(s_coord));
-    s_texcoord[0] = e->exit.texcoord[0];
-    s_texcoord[1] = e->exit.texcoord[1];
-    s_texcoord_raw[0] = e->exit.texcoord_raw[0];
-    s_texcoord_raw[1] = e->exit.texcoord_raw[1];
-    s_in_begin = e->exit.in_begin;
-    s_primitive = e->exit.primitive;
-    s_prim_count = e->exit.prim_count;
-    s_strip_parity = e->exit.strip_parity;
-    /* open primitives continue from the last block's vertices */
-    for (int i = 0; i < 4; ++i) {
-        s_prim_verts[i] = e->exit.prim_rel[i] - last_block_rel + last_block_v0;
-    }
-    update_color_rgba();
+    dl_replay_tail_restore(e, last_block_v0, last_block_rel);
 #ifdef KJ_G3_REPLAY_DIAG
     if (tail_timed) {
         s_replay_tail_ticks += svcGetSystemTick() - tail_start;
@@ -4502,6 +4619,8 @@ void kj_g3_diag_capture(kj_g3_diag *out) {
     out->cull_blocks = s_cull_blocks;
     out->cull_verts = s_cull_verts;
     out->cull_tris = s_cull_tris;
+    out->cull_list_hits = s_cull_list_hits;
+    out->cull_list_captures = s_cull_list_captures;
 #endif
     out->skipped_producers = s_skipped_producers;
     out->skipped_producer_fifo = s_skipped_producer_fifo;
@@ -4534,6 +4653,7 @@ void kj_g3_diag_reset(void) {
     memset(&s_work, 0, sizeof(s_work));
 #ifdef KJ_G3_CULL
     s_cull_tests = s_cull_blocks = s_cull_verts = s_cull_tris = 0;
+    s_cull_list_hits = s_cull_list_captures = 0;
 #endif
     s_captured_scenes = s_discarded_scenes = 0;
     s_skipped_producers = 0;

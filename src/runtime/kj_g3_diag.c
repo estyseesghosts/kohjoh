@@ -98,9 +98,10 @@ void kj_g3_diag_log(const kj_g3_diag *d) {
     }
 #ifdef KJ_G3_CULL
     NitroPort_Log("[g3cull] retained blocks tested %lu culled %lu (vertices %lu triangles %lu not "
-                  "copied or drawn)",
+                  "copied or drawn); whole-list snaps %lu hits %lu",
                   (unsigned long)d->cull_tests, (unsigned long)d->cull_blocks,
-                  (unsigned long)d->cull_verts, (unsigned long)d->cull_tris);
+                  (unsigned long)d->cull_verts, (unsigned long)d->cull_tris,
+                  (unsigned long)d->cull_list_captures, (unsigned long)d->cull_list_hits);
 #endif
     NitroPort_Log("[g3capture] producer skips %lu (FIFO words %llu); swapped scenes captured %lu "
                   "discarded %lu; "
