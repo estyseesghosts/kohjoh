@@ -30,7 +30,11 @@ Font assets remain under OFL 1.1, not GPL-3.0.
 
 ## Installation
 
-You need a 3DS with custom firmware (Luma3DS), the Homebrew Launcher, and your own unmodified USA dump of the game (`.nds`). Python 3.10+ is needed on your PC for one step.
+You need a 3DS with custom firmware (Luma3DS), the Homebrew Launcher, and your own unmodified USA dump of the game (`.nds`).
+
+The easy route is **johjoh**, the graphical installer in the same release (`johjoh-0.0.1-x86_64.AppImage` on Linux, `johjoh-gui.exe` on Windows). Add your ROM, choose the SD card, press Install. It writes the `.3dsx`, the `.pak` and a HOME Menu forwarder CIA in one step.
+
+The manual route needs Python 3.10+ on your PC:
 
 1. Download from the [latest release](https://github.com/estyseesghosts/kohjoh/releases/latest): `kohjoh-gold.3dsx` (HeartGold) and/or `kohjoh-silver.3dsx` (SoulSilver), and `kohjoh-asset-tools.zip`.
 2. Copy the `.3dsx` into the `/3ds/` folder on your SD card, keeping its name: `/3ds/kohjoh-gold.3dsx`.
