@@ -230,8 +230,8 @@ static uint32_t s_pmu_windows;
 
 static bool pmu_read(u64 out[3]) {
     for (int i = 0; i < 3; ++i) {
-        if (R_FAILED(svcControlPerformanceCounter(&out[i], PERFCOUNTEROP_GET_VALUE, s_pmu_regs[i],
-                                                  0))) {
+        if (R_FAILED(
+                svcControlPerformanceCounter(&out[i], PERFCOUNTEROP_GET_VALUE, s_pmu_regs[i], 0))) {
             return false;
         }
     }
@@ -355,8 +355,7 @@ static void pmu_report(void) {
            (unsigned long long)audio_delta[1], (unsigned long long)audio_delta[2],
            (unsigned long long)net[0], (unsigned long long)net[1], PMU_REG1_NAME,
            (unsigned long long)net[2], (unsigned long long)probe[0], (unsigned long long)probe[1],
-           (unsigned long long)probe[2], (unsigned long)s_pmu_reads,
-           (unsigned long)s_pmu_invalid);
+           (unsigned long long)probe[2], (unsigned long)s_pmu_reads, (unsigned long)s_pmu_invalid);
 
     memset(s_pmu_sum, 0, sizeof(s_pmu_sum));
     s_pmu_reads = 0;
@@ -370,13 +369,14 @@ static void pmu_report(void) {
  * PMU numbers are not trustworthy and the log says so before any run. */
 #define KJ_PMU_STR2(x) #x
 #define KJ_PMU_STR(x) KJ_PMU_STR2(x)
-#define KJ_PMU_LOOP(name, kib)                                                                      \
-    __asm__(".pushsection .text,\"ax\",%progbits\n"                                                 \
-            ".arm\n.balign 32\n.type " #name ", %function\n.global " #name "\n" #name ":\n"         \
-            ".rept " KJ_PMU_STR(kib * 64) "\n"                                                      \
-            "add r0, r0, #1\nadd r1, r1, #1\n"                                                      \
-            "add r2, r2, #1\nadd r3, r3, #1\n"                                                      \
-            ".endr\nbx lr\n.size " #name ", . - " #name "\n.popsection\n");                         \
+#define KJ_PMU_LOOP(name, kib)                                                                     \
+    __asm__(".pushsection .text,\"ax\",%progbits\n"                                                \
+            ".arm\n.balign 32\n.type " #name ", %function\n.global " #name "\n" #name ":\n"        \
+            ".rept " KJ_PMU_STR(kib * 64) "\n"                                                     \
+                                          "add r0, r0, #1\nadd r1, r1, #1\n"                       \
+                                          "add r2, r2, #1\nadd r3, r3, #1\n"                       \
+                                          ".endr\nbx lr\n.size " #name ", . - " #name              \
+                                          "\n.popsection\n");                                      \
     extern void name(void)
 
 KJ_PMU_LOOP(kj_pmu_loop_4k, 4);
@@ -428,11 +428,10 @@ void kj_perf_pmu_selftest(void) {
 }
 #endif
 
-
 static void report(void) {
     static const char *const names[KJ_PERF_STAGE_COUNT] = {
-        "logic",   "capture", "vbl_wait", "g2d",       "g3d",        "gpu_wait",
-        "submit",  "publish", "pub_prep", "pub_draw",  "pub_rec", "vb_svc", "vb_upd",
+        "logic",   "capture",  "vbl_wait", "g2d",     "g3d",    "gpu_wait", "submit",
+        "publish", "pub_prep", "pub_draw", "pub_rec", "vb_svc", "vb_upd",
     };
     static uint32_t sorted[WINDOW];
 

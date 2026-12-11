@@ -38,8 +38,8 @@ static void entry_state(uint32_t tex_param) {
 
 static void field_matrices(void) {
     static const uint32_t proj[16] = {
-        4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, (uint32_t)-4096, (uint32_t)-4096, 0, 0,
-        (uint32_t)-8192, 0,
+        4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, (uint32_t)-4096, (uint32_t)-4096, 0, 0, (uint32_t)-8192,
+        0,
     };
     execute(0x10, (const uint32_t[]){0});
     execute(0x16, proj);

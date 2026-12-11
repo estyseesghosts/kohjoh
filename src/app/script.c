@@ -270,8 +270,8 @@ bool kj_script_input(uint32_t vblank, uint16_t *keys, bool *touch, uint16_t *tx,
     s_now = vblank;
     for (unsigned i = 0; i < s_note_count; ++i) {
         if (s_notes[i].frame == vblank) {
-            kj_log("[script] note vblank %lu %s tick %llu", (unsigned long)vblank,
-                   s_notes[i].label, (unsigned long long)script_tick());
+            kj_log("[script] note vblank %lu %s tick %llu", (unsigned long)vblank, s_notes[i].label,
+                   (unsigned long long)script_tick());
         }
     }
     /* Only a script with input events owns the pad: one that sets only

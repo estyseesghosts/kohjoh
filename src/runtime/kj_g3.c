@@ -79,23 +79,26 @@ static uint32_t s_replay_stage_sel, s_replay_stage_samples[REPLAY_STAGE_COUNT];
 static uint32_t s_replay_calls, s_replay_execs;
 /* Tick reads are expensive on ARM11. Time one rotating stage per sampled
  * FIFO call so the total probe cost stays small relative to replay. */
-#define replay_timed(stage, counter, call)                                    \
-    do {                                                                      \
-        const bool sampled = s_coarse_sample;                                 \
-        const bool timed = sampled && s_replay_stage_sel == (stage);          \
-        const u64 t = timed ? svcGetSystemTick() : 0;                         \
-        (call);                                                               \
-        if (sampled) {                                                        \
-            ++s_replay_execs;                                                 \
-        }                                                                     \
-        if (timed) {                                                          \
-            (counter) += svcGetSystemTick() - t;                              \
-        }                                                                     \
+#define replay_timed(stage, counter, call)                                                         \
+    do {                                                                                           \
+        const bool sampled = s_coarse_sample;                                                      \
+        const bool timed = sampled && s_replay_stage_sel == (stage);                               \
+        const u64 t = timed ? svcGetSystemTick() : 0;                                              \
+        (call);                                                                                    \
+        if (sampled) {                                                                             \
+            ++s_replay_execs;                                                                      \
+        }                                                                                          \
+        if (timed) {                                                                               \
+            (counter) += svcGetSystemTick() - t;                                                   \
+        }                                                                                          \
     } while (0)
 #endif
 #endif
 #ifndef KJ_G3_REPLAY_DIAG
-#define replay_timed(stage, counter, call) do { (call); } while (0)
+#define replay_timed(stage, counter, call)                                                         \
+    do {                                                                                           \
+        (call);                                                                                    \
+    } while (0)
 #endif
 #ifndef HGSS_PROFILE_OFF
 #define replay_exec(op, p)                                                                         \
@@ -556,7 +559,7 @@ typedef struct dl_rec {
     uint32_t nblocks;
     uint32_t block_v0, block_i0, block_b0; /* frame positions at block start */
     uint32_t v0, i0;                       /* frame positions at list start */
-    int32_t texsrc[KJ_G3_MAX_VERTS][6];   /* per-vertex texgen source, raw, mode */
+    int32_t texsrc[KJ_G3_MAX_VERTS][6];    /* per-vertex texgen source, raw, mode */
     uint32_t ntexsrc;
     bool texgen_bad, texgen_pending;
 } dl_rec;
@@ -1370,8 +1373,7 @@ static void vec_test(uint32_t p) {
  * a 16 KiB L1 I-cache and no L2: coffeepot cpu-optimization.md). These are
  * unconditional DS register writes and must still run at the same point in
  * the command stream; this is code motion, not a skip. */
-static void __attribute__((noinline, cold)) execute_geometry_tests(unsigned op,
-                                                                    const uint32_t *p) {
+static void __attribute__((noinline, cold)) execute_geometry_tests(unsigned op, const uint32_t *p) {
     switch (op) {
     case 0x70:
         box_test(p);
@@ -2695,8 +2697,7 @@ static bool dl_key_hit_regen(const dl_key *k, bool lit, bool texgen, uint32_t re
     return true;
 }
 
-static bool dl_key_hit(const dl_key *k, bool lit, bool texgen, uint32_t reads,
-                       bool texgen_baked) {
+static bool dl_key_hit(const dl_key *k, bool lit, bool texgen, uint32_t reads, bool texgen_baked) {
     bool regen = false;
     return dl_key_hit_regen(k, lit, texgen, reads, texgen_baked, &regen);
 }
@@ -2857,8 +2858,7 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
     frame_buf *fb = &s_buf[s_build];
     uint32_t gid;
 #ifdef KJ_G3_REPLAY_DIAG
-    const bool palette_timed =
-        s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_PALETTE;
+    const bool palette_timed = s_coarse_sample && s_replay_stage_sel == REPLAY_STAGE_PALETTE;
     const u64 palette_start = palette_timed ? svcGetSystemTick() : 0;
 #endif
 
@@ -3262,8 +3262,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
                     const int32_t *src = e->texsrc[b->first_vert + i];
 
                     if (src[5] == 0) {
-                        w[i * 4u + 3u] =
-                            (uint16_t)src[0] | ((uint32_t)(uint16_t)src[1] << 16);
+                        w[i * 4u + 3u] = (uint16_t)src[0] | ((uint32_t)(uint16_t)src[1] << 16);
                     } else if (src[5] == 1) {
                         texgen(src, 1);
                         w[i * 4u + 3u] =
@@ -3281,8 +3280,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
 
                             tc[j] = saturate16((v >> 20) + src[3 + j]);
                         }
-                        w[i * 4u + 3u] =
-                            (uint16_t)tc[0] | ((uint32_t)(uint16_t)tc[1] << 16);
+                        w[i * 4u + 3u] = (uint16_t)tc[0] | ((uint32_t)(uint16_t)tc[1] << 16);
                     }
                 }
             }
@@ -3631,10 +3629,10 @@ static void dl_state_verify(const dl_state *st, const uint32_t *words) {
         (!(m & PS_TEXP) || live.tex_param == st->tex_param) &&
         (!(m & PS_PLTT) || live.tex_pltt == st->tex_pltt) &&
         (!(m & PS_VP) || live.viewport == st->viewport) &&
-        (!(m & PS_BEGIN) || (live.attr == st->attr && live.primitive == st->primitive &&
-                             live.prim_count == st->prim_count &&
-                             live.strip_parity == st->strip_parity &&
-                             live.in_begin == st->in_begin));
+        (!(m & PS_BEGIN) ||
+         (live.attr == st->attr && live.primitive == st->primitive &&
+          live.prim_count == st->prim_count && live.strip_parity == st->strip_parity &&
+          live.in_begin == st->in_begin));
     for (unsigned i = 0; i < 4; ++i) {
         same = same &&
                (!(m & (PS_LDIR << i)) ||
@@ -4588,8 +4586,7 @@ void kj_g3_diag_capture(kj_g3_diag *out) {
     out->sample_vis_ticks = s_replay_vis_ticks;
     out->sample_palette_ticks = s_replay_palette_ticks;
     out->sample_tail_ticks = s_replay_tail_ticks;
-    memcpy(out->sample_stage_counts, s_replay_stage_samples,
-           sizeof(out->sample_stage_counts));
+    memcpy(out->sample_stage_counts, s_replay_stage_samples, sizeof(out->sample_stage_counts));
     out->sample_replay_calls = s_replay_calls;
     out->sample_replay_execs = s_replay_execs;
 #endif
