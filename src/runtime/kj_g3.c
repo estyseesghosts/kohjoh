@@ -28,6 +28,7 @@
 #include "kj_g3_diag_internal.h"
 #include "kj_g3_dl_internal.h"
 #include "kj_g3_dl_trust.h"
+#include "kj_g3_vertex_reuse.h"
 #include "kj_g3_matrix.h"
 #include "kj_lighting.h"
 
@@ -568,6 +569,7 @@ typedef struct dl_rec {
 } dl_rec;
 
 static dl_rec s_rec;
+static uint32_t s_dl_recordings;
 
 /* ------------------------------------------------------- frame storage */
 
@@ -1227,7 +1229,7 @@ void NitroPort_Gx3dRefreshStatus(void) {
     {
         const frame_buf *fb = &s_buf[s_build];
         const uint32_t polys = fb->frame.index_count / 3;
-        const uint32_t verts = fb->frame.vert_count;
+        const uint32_t verts = fb->frame.vert_count - kj_g3_vertex_reuse_gaps();
         put32(0x604, (polys > 2048 ? 2048 : polys) | ((verts > 6144 ? 6144 : verts) << 16));
     }
 }
@@ -1429,6 +1431,7 @@ static void swap_buffers(uint32_t param) {
     if (s_capture_scene) {
         s_have_display = true;
         s_build ^= 1;
+        kj_g3_vertex_reuse_swap(f->vert_count);
 #ifndef HGSS_PROFILE_OFF
         ++s_captured_scenes;
 #endif
@@ -2857,7 +2860,14 @@ static void dl_profile_top(dl_profile *out, uint32_t *count) {
 }
 #endif
 
-static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_first_out) {
+static uint32_t dl_vertex_bound(const dl_entry *e) {
+    return e->nverts;
+}
+
+/* `regen`: the caller rewrites the texture coordinates afterwards, so the
+ * vertices are not the recorded ones and cannot be kept for a later picture. */
+static bool dl_append_block(const dl_entry *e, const dl_block *b, bool regen,
+                            uint32_t *v_first_out) {
     frame_buf *fb = &s_buf[s_build];
     uint32_t gid;
 #ifdef KJ_G3_REPLAY_DIAG
@@ -2890,13 +2900,23 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
 #ifndef HGSS_PROFILE_OFF
     const u64 copy_start = s_coarse_sample ? svcGetSystemTick() : 0;
 #endif
-    const uint32_t v0 = fb->frame.vert_count;
+    uint32_t v0 = fb->frame.vert_count;
     const uint32_t hi = (uint32_t)slot << 16;
+    bool present = false;
+#ifndef KJ_G3_NO_VERTEX_REUSE
+    if (s_capture_scene && !regen) {
+        const kj_g3_reuse_tag tag = {e->recording, (uint32_t)(b - e->blocks), (uint32_t)slot};
+
+        v0 = kj_g3_vertex_reuse_place(&tag, v0, dl_vertex_bound(e), &present);
+    }
+#else
+    (void)regen;
+#endif
     /* The counts are locals because the SDK's -fno-strict-aliasing makes
      * every store below a possible write to *b: the compiler would reload
      * them for each vertex and index. */
     const uint32_t nverts = b->nverts, nidx = b->nidx;
-    if (s_capture_scene) {
+    if (s_capture_scene && !present) {
         const uint32_t *src = (const uint32_t *)(e->verts + b->first_vert);
         const uint32_t *const src_end = src + nverts * 4u;
         uint32_t *dst = (uint32_t *)&fb->verts[v0];
@@ -2908,9 +2928,12 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
             dst[3] = st;
         }
     }
-    uint16_t *gmtx = &fb->vert_gmtx[v0];
-    for (uint16_t *const gmtx_end = gmtx + nverts; gmtx != gmtx_end; ++gmtx) {
-        *gmtx = (uint16_t)gid;
+    /* Only an open primitive's vertices are looked up again (local_vertex). */
+    if (e->exit.in_begin) {
+        uint16_t *gmtx = &fb->vert_gmtx[v0];
+        for (uint16_t *const gmtx_end = gmtx + nverts; gmtx != gmtx_end; ++gmtx) {
+            *gmtx = (uint16_t)gid;
+        }
     }
     const uint16_t *si = e->idx + b->first_idx;
     const uint16_t *const si_end = si + nidx;
@@ -2926,7 +2949,7 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
     if (s_coarse_sample) {
         s_coarse_copy += svcGetSystemTick() - copy_start;
         s_sample_copy_bytes +=
-            (s_capture_scene ? (uint64_t)b->nverts * sizeof(kj_g3_vertex) : 0) + b->nidx * 2u;
+            (s_capture_scene && !present ? (uint64_t)b->nverts * sizeof(kj_g3_vertex) : 0) + b->nidx * 2u;
     }
 #endif
     return true;
@@ -3236,7 +3259,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
                 continue;
             }
 #endif
-            if (!dl_append_block(e, b, &v0)) {
+            if (!dl_append_block(e, b, e->texgen_baked && regen, &v0)) {
                 ++s_buf[s_build].frame.dropped_verts;
                 continue;
             }
@@ -3695,9 +3718,6 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
 #endif
 }
 
-static uint32_t dl_vertex_bound(const dl_entry *e) {
-    return e->nverts;
-}
 
 #ifdef KJ_DL_VERIFY
 static uint32_t s_verify_logged;
@@ -4475,6 +4495,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     }
     e->nverts = nv;
     e->nidx = ni;
+    e->recording = ++s_dl_recordings;
 
     memcpy(&e->key, &key, key_bytes);
     e->lit = lit;

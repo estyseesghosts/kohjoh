@@ -103,7 +103,7 @@ int main(void) {
         0,
     };
     uint64_t visible_hash = 1469598103934665603ull;
-    uint32_t total = 0, visible = 0;
+    uint32_t total = 0, visible = 0, gaps = 0;
     static uint64_t tris[65536];
     for (unsigned frame = 0; frame < 300; ++frame) {
         execute(0x10, (const uint32_t[]){0});
@@ -125,6 +125,7 @@ int main(void) {
             NitroPort_GxResourceList(lists[l], sizes[l] * 4u);
             NitroPort_GxFifoWords(lists[l], sizes[l]);
         }
+        gaps += kj_g3_vertex_reuse_gaps();
         execute(0x50, (const uint32_t[]){0});
         const kj_g3_frame *f = kj_g3_take_frame();
         unsigned n = 0;
@@ -147,6 +148,13 @@ int main(void) {
     }
     printf("visible %016llx\n", (unsigned long long)visible_hash);
     fprintf(stderr, "triangles %lu visible %lu\n", (unsigned long)total, (unsigned long)visible);
+#if defined(KJ_DL_CACHE) && !defined(KJ_DL_VERIFY) && !defined(KJ_G3_NO_CULL)
+    /* Vertices were kept in place, also past ones culled since: the hash above
+     * covers them. (A gap is only made to reach vertices to keep.) */
+    assert(gaps > 0);
+#else
+    (void)gaps;
+#endif
 #ifdef KJ_DL_CACHE
     /* The replays above skipped the compare, and every reload was reported. */
     for (unsigned l = 0; l < 12; ++l) {

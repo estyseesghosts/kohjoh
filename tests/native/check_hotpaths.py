@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
                                        'src/compat/nitro/src'], cwd=root)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(tmp/'before_tree')
-    common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'src','-I',root/'src/runtime','-I',root/'src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'src/runtime/kj_g3_matrix.c',root/'src/runtime/kj_g3_arena.c',root/'src/runtime/kj_g3_dl_store.c',root/'src/runtime/kj_g3_dl_trust.c']
+    common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'src','-I',root/'src/runtime','-I',root/'src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'src/runtime/kj_g3_matrix.c',root/'src/runtime/kj_g3_arena.c',root/'src/runtime/kj_g3_dl_store.c',root/'src/runtime/kj_g3_dl_trust.c',root/'src/runtime/kj_g3_vertex_reuse.c']
     common_before=[]
     i=0
     while i < len(common):
