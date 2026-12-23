@@ -1,6 +1,6 @@
-From c7fe9d2ee7ae3015f45c589b182db5cc5c8c9ba3 Mon Sep 17 00:00:00 2001
+From b185ec94023a594f15acaaba6de8950b398279ac Mon Sep 17 00:00:00 2001
 From: terezi <jules@foxtails.me>
-Date: Wed, 23 Dec 2026 16:11:00 -0500
+Date: Wed, 23 Dec 2026 16:46:13 -0500
 Subject: [PATCH] Tell the port's cheat scripts what happens (SDK_PORT_3DS)
 
 Scripts on the SD card may answer when the game picks or makes a wild Pokemon,
@@ -9,6 +9,10 @@ uses up an item or gives a Pokemon away. They may change hits, critical hits,
 damage, PP, escapes, obedience, prize money, effort values, friendship, Egg
 cycles, shop prices and whether a step or a cast meets anything. They also hear
 about battles, turns, fainting, steps, maps and blacking out. The engine's nitro_port_cheats.h lists the questions.
+
+What scripts remember is told to the engine with the save's own counter and
+checksum: just before the main part is written, after it is read, and when a new
+game clears it. The save itself holds nothing of it.
 
 With no script listening every answer is the game's own, and nothing here draws
 from the game's random numbers. Link battles, the Battle Frontier and recorded
@@ -37,10 +41,11 @@ battles never ask.
  src/party_menu.c                      | 15 ++++-
  src/party_menu_items.c                |  6 +-
  src/pokemon.c                         | 28 +++++++++
+ src/save.c                            | 20 ++++++
  src/scrcmd_party.c                    |  9 +++
  src/script_pokemon_util.c             | 13 ++++
  src/trainer_data.c                    | 60 ++++++++++++++++++
- 26 files changed, 483 insertions(+), 17 deletions(-)
+ 27 files changed, 503 insertions(+), 17 deletions(-)
 
 diff --git a/include/bag.h b/include/bag.h
 index 619b1b9..6f05a60 100644
@@ -874,7 +879,7 @@ index f6b9bd6..3d4798c 100644
  
  static enum ItemUseError ItemCheckUseFunc_EscapeRope(const struct ItemCheckUseData *data) {
 diff --git a/src/field_warp_tasks.c b/src/field_warp_tasks.c
-index e9a7cb7..03b202b 100644
+index e9a7cb7..3b19819 100644
 --- a/src/field_warp_tasks.c
 +++ b/src/field_warp_tasks.c
 @@ -36,6 +36,10 @@
@@ -893,7 +898,7 @@ index e9a7cb7..03b202b 100644
      Save_FollowMon_SetInhibitFlagState(Save_FollowMon_Get(fieldSystem->saveData), FALSE);
      ClearFlag99A(Save_VarsFlags_Get(fieldSystem->saveData));
 +#ifdef SDK_PORT_3DS
-+    NitroPort_TellMapEnter(mapId, MapHeader_GetMapSec(mapId));
++    NitroPort_TellMapEnter(mapId, MapHeader_GetMapSec(mapId), !isConnection);
 +#endif
  }
  
@@ -1083,6 +1088,58 @@ index 972e765..65c61dd 100644
  u16 GetMonEvolution(Party *party, Pokemon *mon, u8 context, u16 usedItem, int *method_ret) {
      u16 species;
      u16 heldItem;
+diff --git a/src/save.c b/src/save.c
+index e3654c0..06154fb 100644
+--- a/src/save.c
++++ b/src/save.c
+@@ -10,6 +10,11 @@
+ #include "save_misc_data.h"
+ #include "system.h"
+ #include "friend_roster.h"
++#ifdef SDK_PORT_3DS
++#include <nitro_port_cheats.h>
++
++#include "player_data.h"
++#endif
+ 
+ static BOOL saveWritten;
+ static SaveData *sSaveDataPtr;
+@@ -213,6 +218,9 @@ void Save_InitDynamicRegion(SaveData *saveData) {
+     saveData->sectorCleanFlag[0] = 1;
+     saveData->sectorCleanFlag[1] = 1;
+     Save_InitDynamicRegion_Internal(saveData->dynamic_region, saveData->arrayHeaders);
++#ifdef SDK_PORT_3DS
++    NitroPort_CheatStateNew();
++#endif
+ }
+ 
+ BOOL Save_FlashChipIsDetected(SaveData *saveData) {
+@@ -590,6 +598,12 @@ static BOOL Save_LoadDynamicRegion(SaveData *saveData) {
+     saveData->pcStorageLastCRC = GF_CalcCRC16(data + pc_offs, pc_size);
+     Save_Frontier_Load(saveData);
+     Save_FriendRoster_LoadFromSave(saveData);
++#ifdef SDK_PORT_3DS
++    {
++        const struct SaveChunkFooter *footer = GetSaveSectorFooterPtr(saveData, saveData->dynamic_region, 0);
++        NitroPort_CheatStateLoad(PlayerProfile_GetTrainerID(Save_PlayerData_GetProfile(saveData)), footer->count, footer->crc);
++    }
++#endif
+     return TRUE;
+ }
+ 
+@@ -598,6 +612,12 @@ static int Save_WriteSlotAsync(SaveData *saveData, int idx, u8 slot) {
+ 
+     spec = &saveData->saveSlotSpecs[idx];
+     SaveSlot_BuildFooter(saveData, saveData->dynamic_region, idx);
++#ifdef SDK_PORT_3DS
++    if (idx == 0) {
++        const struct SaveChunkFooter *footer = GetSaveSectorFooterPtr(saveData, saveData->dynamic_region, 0);
++        NitroPort_CheatStateSave(PlayerProfile_GetTrainerID(Save_PlayerData_GetProfile(saveData)), footer->count, footer->crc);
++    }
++#endif
+     return FlashWriteChunkInternal(GetChunkOffsetFromCurrentSaveSlot(slot, spec), saveData->dynamic_region + spec->offset, spec->size - sizeof(struct SaveChunkFooter));
+ }
+ 
 diff --git a/src/scrcmd_party.c b/src/scrcmd_party.c
 index 09dad9d..b118e5a 100644
 --- a/src/scrcmd_party.c
