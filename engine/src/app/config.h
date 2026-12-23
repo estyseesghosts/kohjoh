@@ -26,7 +26,7 @@ kj_config_status kj_config_parse(const char *text, size_t length, kj_field_scale
                                  kj_field_scale *effective);
 const char *kj_config_scale_name(kj_field_scale mode);
 
-/* Read sdmc:/3ds/kohjoh/config.txt once during startup and publish the
+/* Read sdmc:/3ds/<port>/config.txt once during startup and publish the
  * effective mode. Never touches the SD card again during rendering. */
 kj_config_status kj_config_load(const char *path, kj_field_scale *requested,
                                 kj_field_scale *effective);

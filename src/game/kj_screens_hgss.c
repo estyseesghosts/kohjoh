@@ -1,29 +1,16 @@
 /*
- * kj_screen.c: which application the game is showing (issue #15).
+ * kj_screens_hgss.c: the game's applications and their screen IDs.
  *
- * Every HGSS screen runs as an OverlayManager application (Init / Main /
- * Exit). The patched OverlayManager_Run (patch 2009) reports each run; a
- * child application runs inside its parent's Main, so the deepest run of a
- * frame is the screen on display. When that changes, the screen gets a new
- * stable ID and a new layout generation. Applications are recognised by
- * their template's init function, compared against the game's own
- * templates and init functions (weak: a symbol the build lacks never
- * matches). Reference: Unown's soulsilver3ds/platform/ss3ds_widescreens.c,
- * revalidated against this pret/pokeheartgold revision's names.
- *
- * Display only: nothing here touches game state or the save. A reset
- * restarts the program, which clears this state.
+ * Applications are recognised by their template's init function, compared
+ * against the game's own templates and init functions (weak: a symbol the
+ * build lacks never matches). Reference: Unown's
+ * soulsilver3ds/platform/ss3ds_widescreens.c, revalidated against this
+ * pret/pokeheartgold revision's names.
  */
+#include "kj_port.h"
 
-#include <nitro.h>
-#include <nitro_port.h>
-#include <nitro_port_app.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#include "kj_bridge.h"
-#include "kj_layouts.h"
-#include "kj_screen.h"
 
 /* OverlayManagerTemplate (include/overlay_manager.h): init, main, exit,
  * overlay ID. Only the init word is read. */
@@ -69,9 +56,7 @@ TEMPLATES(X)
 INITS(X)
 #undef X
 
-static const char *const NAMES[KJ_SCREEN_COUNT] = KJ_SCREEN_NAMES_INIT;
-
-static uint32_t classify(const void *init) {
+uint32_t kj_port_classify_screen(const void *init) {
     if (init == NULL) {
         return KJ_SCREEN_UNKNOWN;
     }
@@ -88,45 +73,4 @@ static uint32_t classify(const void *init) {
     INITS(X)
 #undef X
     return KJ_SCREEN_OTHER;
-}
-
-static int s_depth;
-static int s_deepest_at = -1;
-static const void *s_deepest;
-static const void *s_shown;
-static kj_screen_state s_state;
-
-void NitroPort_AppEnter(const void *init) {
-    if (s_depth == 0) {
-        s_deepest = NULL;
-        s_deepest_at = -1;
-    }
-    if (s_depth > s_deepest_at) {
-        s_deepest_at = s_depth;
-        s_deepest = init;
-    }
-    ++s_depth;
-}
-
-void NitroPort_AppLeave(void) {
-    if (s_depth > 0) {
-        --s_depth;
-    }
-    if (s_depth != 0 || s_deepest == s_shown) {
-        return;
-    }
-    s_shown = s_deepest;
-    const uint32_t id = classify(s_shown);
-    s_state.screen_id = id;
-    s_state.depth = (uint32_t)(s_deepest_at < 0 ? 0 : s_deepest_at);
-    kj_layouts_for(id, &s_state);
-    ++s_state.generation;
-    NitroPort_Log("[screen] %s (depth %lu, init %p, generation %lu, layout rows A %lu B %lu)",
-                  NAMES[id], (unsigned long)s_state.depth, s_shown,
-                  (unsigned long)s_state.generation, (unsigned long)s_state.row_count[0],
-                  (unsigned long)s_state.row_count[1]);
-}
-
-void kj_screen_snapshot(kj_screen_state *out) {
-    *out = s_state;
 }

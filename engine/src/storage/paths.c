@@ -1,7 +1,7 @@
 /*
  * paths.c: storage roots for the two installation formats.
  *
- * .3dsx: everything under sdmc:/3ds/kohjoh/ (data/<edition>.pak and its
+ * .3dsx: everything under the port's SD folder (data/<edition>.pak and its
  *        manifest, saves/, logs/).
  * .cia:  the pack is romfs:/data/game.pak (+ game.manifest.json); the save
  *        still uses the raw .sav under the SD root (no title save archive
@@ -16,6 +16,7 @@
 
 #include "diagnostics/log.h"
 #include "runtime/kj_bridge.h"
+#include "runtime/kj_port.h"
 
 #include <3ds.h>
 #include <errno.h>
@@ -41,7 +42,7 @@ static bool ensure_dir(const char *path) {
 const kj_paths *kj_paths_init(void) {
     const char *edition = kj_ds_edition_name();
 
-    snprintf(s_paths.root, sizeof(s_paths.root), "sdmc:/3ds/kohjoh");
+    snprintf(s_paths.root, sizeof(s_paths.root), "%s", kj_port.sd_root);
     (void)ensure_dir("sdmc:/3ds");
     (void)ensure_dir(s_paths.root);
     {

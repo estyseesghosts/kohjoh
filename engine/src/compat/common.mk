@@ -52,7 +52,7 @@ PORT_CFLAGS := -std=gnu99 -fgnu89-inline -fno-strict-aliasing -fno-short-enums \
                -Wall -Wno-unused-function -Wno-unused-variable -Wno-missing-braces \
                -Wno-unknown-pragmas -Wno-unused-but-set-variable -Wno-parentheses \
                -Wno-switch -Wno-multichar \
-               $(PORT_DEFINES)
+               $(PORT_DEFINES) $(PORT_EXTRA_CFLAGS)
 
 # Instrumentation is opt-in (PROFILE=1). The release build carries no
 # svcGetSystemTick probe pairs: kohjoh measured them at ~390 ticks each and
@@ -63,13 +63,9 @@ PORT_CFLAGS := -std=gnu99 -fgnu89-inline -fno-strict-aliasing -fno-short-enums \
 # never leaves objects compiled under the other's flags. The suffix names
 # the instrumented (debug) tree; the release tree keeps the unsuffixed name.
 #
-# This makefile does not add -DHGSS_PROFILE_OFF. kohjoh's switch is driven by
-# HGSS_PROFILE through tools/game/hgss_nitro.py (profile_defines(), injected with
-# SDK_INCLUDES) and tools/game/hgss_game.py (app flags). Adding the define here as
-# well would duplicate it in release builds and, when PROFILE defaults to 0
-# under HGSS_PROFILE=on, contradict the profile build. build_libraries() passes
-# PROFILE from the same HGSS_PROFILE switch so the tree suffix agrees with the
-# define; direct make invocations keep their existing flag behaviour.
+# This makefile does not add -DHGSS_PROFILE_OFF itself: each port decides,
+# through PORT_EXTRA_CFLAGS (sinjoh's src/game.mk) or the flags its build
+# script passes (kohjoh's tools/game/hgss_nitro.py).
 PROFILE ?= 0
 ifeq ($(PROFILE),1)
 BUILD_SUFFIX := -prof

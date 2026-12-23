@@ -30,6 +30,7 @@
 #include "graphics/resources/atlas.h"
 #include "graphics/world_view.h"
 #include "runtime/kj_bridge.h"
+#include "runtime/kj_port.h"
 #include "runtime/kj_field_view.h"
 #include "runtime/kj_g3.h"
 
@@ -255,7 +256,10 @@ static void renderer_prepare_frame(const present_frame *f) {
 /* Engine A (and the 3D layer) is on the screen POWCNT1 says. */
 static void renderer_draw_screens(const present_frame *f) {
     kj_screen_draw(KJ_SCREEN_TOP, f->top_engine, f->in);
-    kj_screen_draw(KJ_SCREEN_BOTTOM, f->top_engine ^ 1, f->in);
+    if (kj_port.draw_lower_screen == NULL ||
+        !kj_port.draw_lower_screen(f->in, f->top_engine ^ 1)) {
+        kj_screen_draw(KJ_SCREEN_BOTTOM, f->top_engine ^ 1, f->in);
+    }
 }
 
 static void renderer_record_submission(const present_frame *f) {
@@ -459,8 +463,9 @@ static void renderer_report_window(const present_frame *f) {
 static void renderer_run_test_directives(const present_frame *f) {
     if (kj_script_dump(f->game_frame)) {
         char path[96];
-        mkdir("sdmc:/3ds/kohjoh/dumps", 0777);
-        snprintf(path, sizeof(path), "sdmc:/3ds/kohjoh/dumps/f%05lu.kjd",
+        snprintf(path, sizeof(path), "%s/dumps", kj_port.sd_root);
+        mkdir(path, 0777);
+        snprintf(path, sizeof(path), "%s/dumps/f%05lu.kjd", kj_port.sd_root,
                  (unsigned long)f->game_frame);
         kj_dump_frame(path, f->in);
     }

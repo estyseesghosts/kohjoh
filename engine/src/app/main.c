@@ -1,5 +1,5 @@
 /*
- * main.c: kohjoh's 3DS entry, lifecycle and the 3DS side of the frame bridge.
+ * main.c: the program's 3DS entry, lifecycle and the 3DS side of the frame bridge.
  *
  * The original game runs on this (main) thread: kj_game_main never returns.
  * Every emulated DS V-blank comes back here through kj_ctr_vblank (pacing,
@@ -21,6 +21,7 @@
 #include "graphics/layout/override.h"
 #include "graphics/renderer.h"
 #include "runtime/kj_bridge.h"
+#include "runtime/kj_port.h"
 #include "storage/paths.h"
 
 #include <3ds.h>
@@ -68,7 +69,7 @@ static void fatal_screen(const char *title, const char *detail) {
     /* No game is running: a text console on the bottom screen is fine. */
     gfxInitDefault();
     consoleInit(GFX_BOTTOM, NULL);
-    printf("\x1b[1;1Hkohjoh\n\n%s\n\n%s\n\nPress START to exit.\n", title,
+    printf("\x1b[1;1H%s\n\n%s\n\n%s\n\nPress START to exit.\n", kj_port.name, title,
            detail != NULL ? detail : "");
     kj_log("[fatal] %s: %s", title, detail != NULL ? detail : "");
     kj_log_flush_now();
@@ -153,10 +154,11 @@ void kj_ctr_terminate(void) {
 }
 
 static void restore_forwarder_loader(int argc, char **argv) {
-    static const char prefix[] = "kohjoh-forwarder:restore=";
+    const char *const prefix = kj_port.forwarder_prefix;
+    const size_t prefix_length = strlen(prefix);
     for (int i = 1; i < argc; i++) {
-        if (strncmp(argv[i], prefix, sizeof(prefix) - 1) == 0) {
-            const char *value = argv[i] + sizeof(prefix) - 1;
+        if (strncmp(argv[i], prefix, prefix_length) == 0) {
+            const char *value = argv[i] + prefix_length;
             char *end;
             unsigned long long tid = strtoull(value, &end, 16);
             s64 version;
@@ -183,7 +185,7 @@ int main(int argc, char **argv) {
     }
     bool is_new = false;
     APT_CheckNew3DS(&is_new);
-    kj_log("[app] kohjoh %s (%s), %s, %s", KJ_BUILD_ID, kj_ds_edition_name(),
+    kj_log("[app] %s %s (%s), %s, %s", kj_port.name, KJ_BUILD_ID, kj_ds_edition_name(),
            paths->bundled ? "installed title (RomFS pack)" : "homebrew (SD pack)",
            is_new ? "New 3DS hardware held at O3DS clock" : "Old 3DS");
 #ifdef KJ_CRASH_TEST
@@ -203,6 +205,9 @@ int main(int argc, char **argv) {
         kj_field_scale want, effective;
         snprintf(config, sizeof(config), "%s/config.txt", paths->root);
         kj_config_load(config, &want, &effective);
+    }
+    if (kj_port.start != NULL) {
+        kj_port.start(paths->root);
     }
     gfxInitDefault();
     gfxSet3D(false);

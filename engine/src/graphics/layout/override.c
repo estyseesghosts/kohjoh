@@ -1,5 +1,5 @@
 /*
- * override.c: sdmc:/3ds/kohjoh/wide_layouts.txt, the development override
+ * override.c: sdmc:/3ds/<port>/wide_layouts.txt, the development override
  * of the built-in wide layouts (issue #17). Same format as Unown's
  * wide_layouts.txt, so tuned rows move between the ports unchanged:
  *     screen party

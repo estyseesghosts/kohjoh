@@ -4,12 +4,12 @@
  *
  * Writes the cartridge header and firmware settings the SDK reads, hands the
  * compat layer the overlay table, registers the virtual ARM7 services and
- * runs the original NitroMain. Cartridge-header values and the fixed MAC
- * address follow hgss-3ds (hgss/game/app/heartgold.c @ a26c003, GPL-3.0).
+ * runs the original NitroMain. Everything about one game comes from kj_port.
  */
 
 #include "kj_bridge.h"
 #include "kj_g3_dl_trust.h"
+#include "kj_port.h"
 #include "kj_vram_watch.h"
 
 #include <nitro.h>
@@ -17,8 +17,8 @@
 #include <nitro_port_fs.h>
 #include <string.h>
 
-extern const NitroPortOverlay gHeartgoldOverlays[]; /* gen/overlay_table.c */
-extern const u32 gHeartgoldOverlayCount;
+extern const NitroPortOverlay gPortOverlays[]; /* gen/overlay_table.c */
+extern const u32 gPortOverlayCount;
 
 /* The program image: a .3dsx loads at 0x00100000 and its data and bss (about
  * 25 MB in all) hold both the DS main memory (NitroPort_MainMem) and the
@@ -33,22 +33,6 @@ extern unsigned char NitroPort_LcdcVram[KJ_LCDC_VRAM_BYTES];
 
 void NitroMain(void);
 
-#if defined(SOULSILVER)
-#define KJ_EDITION "soulsilver"
-#define KJ_PAK_BUILD_ID "soulsilver-nitrofs-1"
-#define KJ_ROM_GAME_CODE "IPGE"
-#define KJ_ROM_TITLE "POKEMON SS"
-#else
-#define KJ_EDITION "heartgold"
-#define KJ_PAK_BUILD_ID "heartgold-nitrofs-1"
-#define KJ_ROM_GAME_CODE "IPKE"
-#define KJ_ROM_TITLE "POKEMON HG"
-#endif
-
-/* The game stores the console's MAC address in the save and compares it on
- * load; one fixed address keeps every save "from this DS". */
-static const u8 MAC_ADDRESS[6] = {0x00, 0x09, 0xBF, 0x48, 0x47, 0x53};
-
 #define ROM_HEADER_SIZE 0x200
 #define ROM_TITLE_OFFSET 0x00
 #define ROM_GAME_CODE_OFFSET 0x0C
@@ -57,11 +41,11 @@ static const u8 MAC_ADDRESS[6] = {0x00, 0x09, 0xBF, 0x48, 0x47, 0x53};
 #define ROM_VERSION_OFFSET 0x1E
 
 const char *kj_ds_edition_name(void) {
-    return KJ_EDITION;
+    return kj_port.edition;
 }
 
 const char *kj_ds_pack_build_id(void) {
-    return KJ_PAK_BUILD_ID;
+    return kj_port.pack_build_id;
 }
 
 bool kj_ds_set_save_path(const char *path) {
@@ -69,7 +53,7 @@ bool kj_ds_set_save_path(const char *path) {
 }
 
 const char *kj_ds_open_pack(const char *pak_path, const char *manifest_path) {
-    switch (NitroPort_OpenPak(pak_path, manifest_path, KJ_PAK_BUILD_ID)) {
+    switch (NitroPort_OpenPak(pak_path, manifest_path, kj_port.pack_build_id)) {
     case PAK_OK:
         return NULL;
     case PAK_ERR_IO:
@@ -94,11 +78,11 @@ void kj_game_main(const kj_game_settings *settings) {
     NitroPortFirmware firmware;
 
     memset(header, 0, sizeof(header));
-    memcpy(header + ROM_TITLE_OFFSET, KJ_ROM_TITLE, sizeof(KJ_ROM_TITLE) - 1);
-    memcpy(header + ROM_GAME_CODE_OFFSET, KJ_ROM_GAME_CODE, sizeof(KJ_ROM_GAME_CODE) - 1);
+    memcpy(header + ROM_TITLE_OFFSET, kj_port.rom_title, sizeof(kj_port.rom_title));
+    memcpy(header + ROM_GAME_CODE_OFFSET, kj_port.rom_game_code, sizeof(kj_port.rom_game_code));
     memcpy(header + ROM_MAKER_CODE_OFFSET, "01", 2);
     header[ROM_DEVICE_SIZE_OFFSET] = 10; /* 128 MB card */
-    header[ROM_VERSION_OFFSET] = 0;
+    header[ROM_VERSION_OFFSET] = kj_port.rom_version;
 
     memset(&firmware, 0, sizeof(firmware));
     firmware.romHeader = header;
@@ -108,16 +92,16 @@ void kj_game_main(const kj_game_settings *settings) {
     firmware.birthMonth = settings->birth_month;
     firmware.birthDay = settings->birth_day;
     firmware.favoriteColor = settings->favorite_color;
-    memcpy(firmware.macAddress, MAC_ADDRESS, sizeof(MAC_ADDRESS));
+    memcpy(firmware.macAddress, kj_port.mac_address, sizeof(kj_port.mac_address));
     firmware.rtcOffset = 0;
     NitroPort_BootFirmware(&firmware);
 
-    NitroPort_SetOverlays(gHeartgoldOverlays, gHeartgoldOverlayCount);
+    NitroPort_SetOverlays(gPortOverlays, gPortOverlayCount);
     NitroPort_InitArm7Services();
     kj_g3_dl_trust_init((const void *)KJ_IMAGE_BASE, KJ_IMAGE_WATCH_BYTES);
     kj_vram_watch_init(NitroPort_LcdcVram, KJ_LCDC_VRAM_BYTES);
 
-    NitroPort_Log("[kj] starting %s", KJ_EDITION);
+    NitroPort_Log("[kj] starting %s", kj_port.edition);
     NitroMain();
     NitroPort_Log("[kj] NitroMain returned");
     OS_Terminate();

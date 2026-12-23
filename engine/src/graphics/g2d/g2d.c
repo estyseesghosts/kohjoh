@@ -42,6 +42,7 @@
 #include "graphics/pica/targets.h"
 #include "graphics/resources/atlas.h"
 #include "runtime/kj_field_view.h"
+#include "runtime/kj_port.h"
 
 #include <3ds.h>
 #include <citro3d.h>
@@ -978,7 +979,7 @@ static void screen_draw(int screen, int engine, const kj_frame_input *in,
         const kj_layout_row *rows = in->screen.rows[engine];
         uint32_t n = in->screen.row_count[engine];
         bool overridden = kj_layout_override_get(in->screen.screen_id, engine, &rows, &n);
-        c.battle_obj_anchors = !overridden && engine == 0 &&
+        c.battle_obj_anchors = kj_port.wide_battle_gauges && !overridden && engine == 0 &&
                                in->screen.screen_id == KJ_SCREEN_BATTLE &&
                                !(kj_script_debug() & KJ_DEBUG_NO_LAYOUT);
         if (rows != NULL && n > 0 && !(kj_script_debug() & KJ_DEBUG_NO_LAYOUT)) {

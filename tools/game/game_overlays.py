@@ -321,7 +321,7 @@ def render_table(overlays: list[dict]) -> str:
                      f"static void (*ovl_sinit_end_{name})(void) = 0;")
         lines.append(f"extern void (*__start_ovl_sinit_{name}[])(void), "
                      f"(*__stop_ovl_sinit_{name}[])(void);")
-    lines += ["", "const NitroPortOverlay gHeartgoldOverlays[] = {"]
+    lines += ["", "const NitroPortOverlay gPortOverlays[] = {"]
     for index, o in enumerate(overlays):
         name = o["name"]
         lines.append(f"    /* {index:3} */ {{ \"{name}\", NITRO_PORT_OVERLAY_{region(overlays, name)}, "
@@ -329,8 +329,8 @@ def render_table(overlays: list[dict]) -> str:
                      f"__start_ovl_bss_{name}, __stop_ovl_bss_{name}, "
                      f"__start_ovl_sinit_{name}, __stop_ovl_sinit_{name} }},")
     lines += ["};", "",
-              "const u32 gHeartgoldOverlayCount = "
-              "sizeof(gHeartgoldOverlays) / sizeof(gHeartgoldOverlays[0]);",
+              "const u32 gPortOverlayCount = "
+              "sizeof(gPortOverlays) / sizeof(gPortOverlays[0]);",
               ""]
     return "\n".join(lines)
 
