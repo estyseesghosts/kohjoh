@@ -2978,7 +2978,7 @@ static uint32_t s_cull_tests, s_cull_blocks, s_cull_verts, s_cull_tris;
  * plane. Box/position/vector tests and every state command still execute,
  * so the game sees nothing different. */
 static uint32_t s_plane_version, s_plane_view_gen;
-static kj_g3_planes s_planes;
+static kj_g3_plane s_planes[4];
 
 static void cull_planes(void) {
     const kj_field_view_desc *v = kj_field_view_current();
@@ -2999,15 +2999,18 @@ static void cull_planes(void) {
         ky = 16;
     }
     const kj_g3_mtx *c = clip_matrix();
+    int64_t exact[4][4];
     for (unsigned i = 0; i < 4; ++i) {
         const int64_t x = (int64_t)c->m[i][0] * 16, y = (int64_t)c->m[i][1] * 16;
         const int64_t wx = (int64_t)c->m[i][3] * kx, wy = (int64_t)c->m[i][3] * ky;
-        s_planes.wide[0][i] = wx + x;
-        s_planes.wide[1][i] = wx - x;
-        s_planes.wide[2][i] = wy + y;
-        s_planes.wide[3][i] = wy - y;
+        exact[0][i] = wx + x;
+        exact[1][i] = wx - x;
+        exact[2][i] = wy + y;
+        exact[3][i] = wy - y;
     }
-    kj_g3_planes_prepare(&s_planes);
+    for (unsigned p = 0; p < 4; ++p) {
+        kj_g3_plane_prepare(&s_planes[p], exact[p]);
+    }
     s_plane_version = s_clip_version;
     s_plane_view_gen = v->view_generation;
 }
@@ -3022,7 +3025,7 @@ static int box_visibility(const int16_t lo[3], const int16_t hi[3]) {
 #ifndef HGSS_PROFILE_OFF
     ++s_cull_tests;
 #endif
-    return kj_g3_planes_classify(&s_planes, lo, hi);
+    return kj_g3_planes_classify(s_planes, lo, hi);
 }
 
 #if defined(KJ_G3_REPLAY_DIAG) && defined(KJ_G3_CULL)
