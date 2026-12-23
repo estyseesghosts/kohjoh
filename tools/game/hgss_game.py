@@ -435,7 +435,7 @@ def devkit_tool(*parts: str) -> Path:
 
 def wideart_object(out: Path) -> Path:
     """The WideArt pictures (issue #14): wideart/*.png packed by
-    tools/wideart/pack_wideart.py into one blob (bands already RGBA5551 in
+    engine/tools/wideart/pack_wideart.py into one blob (bands already RGBA5551 in
     the PICA's tile order), embedded by bin2s as wideart_bin /
     wideart_bin_size. No pictures: a valid blob with none, and the renderer
     keeps its edge fills."""
@@ -444,7 +444,7 @@ def wideart_object(out: Path) -> Path:
     blob = wdir / "wideart.bin"
     asm = wdir / "wideart_bin.s"
     obj = wdir / "wideart_bin.o"
-    proc = run([sys.executable, str(REPO / "tools" / "wideart" / "pack_wideart.py"),
+    proc = run([sys.executable, str(REPO / "engine" / "tools" / "wideart" / "pack_wideart.py"),
                 "--source", str(REPO / "wideart"), "--output", str(blob)])
     if proc.returncode != 0:
         raise RuntimeError(f"pack_wideart: {(proc.stderr or proc.stdout).strip()}")
@@ -1270,7 +1270,7 @@ def link_command(cc: str, target: str, app_objects: list[Path],
                  # Short GPU commands (engine/src/graphics/pica/gpu_commands.c).
                  "-Wl,--wrap=GPUCMD_Add",
                  # Which hot functions share instruction cache sets
-                 # (tools/layout/hot_order.py, which reads the map).
+                 # (engine/tools/layout/hot_order.py, which reads the map).
                  f"-Wl,--section-ordering-file={HOT_ORDER}",
                  f"-Wl,-Map={binary.with_suffix('.map')}"]
         extra = ["-lcitro3d", "-lctru", "-lm"]

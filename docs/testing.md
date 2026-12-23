@@ -317,7 +317,7 @@ lose part of the gain. To renew it:
 2.  Search, with other pictures held back to check the result:
 
     ```shell
-    python3 tools/layout/hot_order.py search \
+    python3 engine/tools/layout/hot_order.py search \
       --map build/kj/pokeheartgold-3ds.map \
       --train field.trace menu.trace battle.trace \
       --check field2.trace menu2.trace battle2.trace \
