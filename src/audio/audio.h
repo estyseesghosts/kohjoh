@@ -4,9 +4,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Start NDSP output fed by the DS sound chip model (compat port_snd.c). */
+/* Start NDSP output fed by the DS sound chip model (compat port_snd.c). If
+ * NDSP cannot start, a silent thread clocks the sound chip instead; returns
+ * false in that case, but the game can still wait on sound safely. */
 bool kj_audio_init(void);
-/* Per-V-blank bookkeeping on the game thread (cheap). */
+/* Per-V-blank bookkeeping on the game thread (cheap). Only clocks the sound
+ * chip here when neither the audio thread nor the silent thread is running. */
 void kj_audio_service(void);
 void kj_audio_exit(void);
 /* Cumulative ARM11 PMU totals of the mixer windows (prof builds; zeros

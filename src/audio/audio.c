@@ -1,5 +1,5 @@
 /*
- * audio.c: DS sound output through NDSP.
+ * audio.c: DS sound output through NDSP, with a silent fallback.
  *
  * The compat layer runs the original ARM7 sequencer and the DS sound chip
  * model; NitroPort_SoundRender mixes 32768 Hz stereo and is safe to call
@@ -8,6 +8,10 @@
  * higher priority than the game, refills NDSP wave buffers when the DSP
  * signals a finished frame, so audio never waits on the GPU or on loads.
  * Core 1 is deliberately unused (kohjoh.md 5.5: it is a shared system core).
+ * When NDSP cannot start, a silent thread clocks the same sound chip at the
+ * same rate and drops the PCM, so game waits on sound cannot stall; if even
+ * that thread cannot start, kj_audio_service clocks it from the game thread.
+ * Both threads share one atomic stop flag and one shutdown path.
  */
 
 #include "audio/audio.h"
@@ -37,10 +41,12 @@ void NitroPort_SoundSetInterpolation(int enabled);
 static ndspWaveBuf s_wave[BUFFER_COUNT];
 static int16_t *s_data;
 static Thread s_thread;
+static Thread s_silent_thread;
 static LightEvent s_event;
-/* Stop flag shared with the audio thread: a defined atomic publication, not
- * volatile. The event carries the wakeup; the release/acquire pair makes the
- * shutdown intent visible without relying on volatile semantics. */
+/* Stop flag shared by the audio thread and the silent clock thread: a defined
+ * atomic publication, not volatile. For the audio thread the event carries the
+ * wakeup; the release/acquire pair makes the shutdown intent visible to both
+ * threads without relying on volatile semantics. */
 static bool s_running;
 static bool s_ready;
 /* Wake-ups that found every buffer played: the DSP had nothing left to
@@ -309,9 +315,43 @@ static void audio_thread(void *arg) {
     }
 }
 
+/* No NDSP output (no DSP firmware, no wave buffer, no audio thread): the DS
+ * sound chip still has to be clocked. Otherwise sequences never finish, cries
+ * never end, and a game wait on sound (the title's exit, for one) hangs forever.
+ * Run the mixer on its own thread, as the NDSP audio thread does, and drop the
+ * PCM. It shares s_running with the audio thread and is joined on the same
+ * shutdown path. */
+static int16_t s_silent_pcm[2 * 2048];
+static uint32_t s_silent_phase;
+
+static void silent_thread(void *arg) {
+    (void)arg;
+    u64 last = svcGetSystemTick();
+    while (__atomic_load_n(&s_running, __ATOMIC_ACQUIRE)) {
+        svcSleepThread(16ull * 1000ull * 1000ull);
+        const u64 now = svcGetSystemTick();
+        u64 frames = (now - last) * 32768ull / SYSCLOCK_ARM11;
+        last = now;
+        if (frames > 2048u) {
+            frames = 2048u;
+        }
+        if (frames != 0) {
+            NitroPort_SoundRender(s_silent_pcm, (size_t)frames);
+        }
+    }
+}
+
 bool kj_audio_init(void) {
     NitroPort_SoundSetInterpolation(SOUND_INTERPOLATE);
     if (R_FAILED(ndspInit())) {
+        __atomic_store_n(&s_running, true, __ATOMIC_RELEASE);
+        s_silent_thread = threadCreate(silent_thread, NULL, 16 * 1024, 0x18, 0, false);
+        if (s_silent_thread != NULL) {
+            kj_log("[audio] NDSP unavailable; clocking the DS sound chip on a silent thread");
+        } else {
+            __atomic_store_n(&s_running, false, __ATOMIC_RELEASE);
+            kj_log("[audio] NDSP unavailable and no silent thread; the game may hang on sound waits");
+        }
         return false;
     }
     s_data = linearAlloc(BUFFER_BYTES * BUFFER_COUNT);
@@ -363,22 +403,49 @@ bool kj_audio_init(void) {
     return true;
 }
 
+/* No NDSP output and the silent clock thread could not start: clock the DS
+ * sound chip from the game thread instead. Slow, but keeps sound waits
+ * moving. */
 void kj_audio_service(void) {
+    if (s_ready || s_silent_thread != NULL) {
+        return;
+    }
+    s_silent_phase += 32768u;
+    uint32_t frames = s_silent_phase / 60u;
+    s_silent_phase -= frames * 60u;
+    if (frames > 1024u) {
+        frames = 1024u;
+    }
+    if (frames != 0) {
+        NitroPort_SoundRender(s_silent_pcm, frames);
+    }
 }
 
 void kj_audio_exit(void) {
+    /* No new callbacks may race the shutdown: detach NDSP's callback first,
+     * then publish stop, wake the audio thread, and join it. The silent clock
+     * thread watches the same stop flag and is joined on this same path. Only
+     * after both threads are gone are the thread-owned buffers and NDSP state
+     * released. */
+    if (s_ready) {
+        ndspSetCallback(NULL, NULL);
+    }
+    __atomic_store_n(&s_running, false, __ATOMIC_RELEASE);
+    if (s_thread != NULL) {
+        LightEvent_Signal(&s_event);
+        threadJoin(s_thread, U64_MAX);
+        threadFree(s_thread);
+        s_thread = NULL;
+    }
+    if (s_silent_thread != NULL) {
+        threadJoin(s_silent_thread, U64_MAX);
+        threadFree(s_silent_thread);
+        s_silent_thread = NULL;
+    }
+
     if (!s_ready) {
         return;
     }
-    /* No new callbacks may race the shutdown: detach NDSP's callback first,
-     * then publish stop, wake a sleeping thread, join it, and only then free
-     * the thread-owned buffers and NDSP state. */
-    ndspSetCallback(NULL, NULL);
-    __atomic_store_n(&s_running, false, __ATOMIC_RELEASE);
-    LightEvent_Signal(&s_event);
-    threadJoin(s_thread, U64_MAX);
-    threadFree(s_thread);
-    s_thread = NULL;
 #ifndef HGSS_PROFILE_OFF
     pmu_end();
 #endif
