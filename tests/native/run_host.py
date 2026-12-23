@@ -119,6 +119,8 @@ def main():
     build_and_run("kj_g3_dl_store_test",
                   ["tests/native/kj_g3_dl_store_test.c", "src/runtime/kj_g3_dl_store.c"],
                   ["src", "src/runtime"])
+    build_and_run("fog_test",
+                  ["tests/native/fog_test.c", "src/graphics/g3d/fog.c"], ["src"])
     build_and_run("layout_test",
                   ["tests/native/layout_test.c", "src/graphics/layout/layout.c",
                    "src/runtime/kj_layouts.c"], ["src", "src/runtime"])

@@ -12,8 +12,9 @@
  * Material contracts handled: modulate/decal, polygon alpha, translucent
  * textures (A3I5/A5I3), depth-write for translucent polygons (attr bit 11),
  * DEPTH_EQUAL (attr bit 14), culling, alpha test (DISP3DCNT bit 2), clear
- * colour/alpha. Not yet: fog, toon/highlight, edge marking, shadow volumes,
- * wireframe -- each counted in unsupported, never silently dropped.
+ * colour/alpha, fog (DISP3DCNT bit 7, polygon attr bit 15). Not yet:
+ * alpha-only fog, a fogged rear plane, toon/highlight, edge marking, shadow
+ * volumes, wireframe -- each counted in unsupported, never silently dropped.
  */
 
 #include "graphics/g3d/g3d.h"
@@ -21,6 +22,7 @@
 #include "app/script.h"
 #include "diagnostics/log.h"
 #include "diagnostics/perf.h"
+#include "graphics/g3d/fog.h"
 #include "graphics/g3d/textures.h"
 #include "graphics/pica/gpu.h"
 #include "runtime/kj_lighting.h"
@@ -60,6 +62,11 @@ static uint32_t s_last_alpha;
 static uint32_t s_last_cull, s_last_depth, s_last_blend;
 static uint32_t s_last_shininess[32];
 static bool s_shininess_valid;
+/* Fog: on for this frame, and whether the PICA's unit is on right now. The
+ * unit is screen state that only this file touches, and every kj_g3d_draw
+ * leaves it off. */
+static bool s_fog_frame, s_fog_unit;
+static C3D_FogLut s_fog_lut; /* borrowed by citro3d until the next bind */
 
 bool kj_g3d_init(void) {
     kj_tex_init();
@@ -157,6 +164,60 @@ static void make_fixup(const kj_target *t, uint32_t vp, bool wbuffer, float f[4]
         f[2][3] = -0.5f;
     }
     f[3][3] = 1.0f;
+}
+
+/* ---- fog (DISP3DCNT bit 7) ------------------------------------------------
+ * The DS fogs a polygon by sampling a 32-entry density table at its 24-bit
+ * depth, after FOG_OFFSET and the DISP3DCNT shift. The PICA's fog unit looks
+ * up its depth-map output in a 128-entry table. POLYGON_ATTR bit 15 turns
+ * fog on per polygon. The DS can also fog alpha, which the PICA's unit does
+ * not (it changes RGB only): bit 6, alpha-only fog, is counted. */
+
+/* The unit's Z flip stays off: fog_begin builds the table in the direction
+ * the PICA's depth runs instead. */
+static void set_fog(bool on) {
+    if (on != s_fog_unit) {
+        C3D_FogGasMode(on ? GPU_FOG : GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
+        s_fog_unit = on;
+    }
+}
+
+/* Hand this frame's table and colour to citro3d with the unit off; each
+ * batch turns it on when its polygon asks for it. citro3d uploads the table
+ * at the first draw with the unit on. */
+static void fog_begin(const kj_g3_frame *f) {
+    const bool requested = (f->disp3dcnt & (1u << 7)) != 0;
+    const bool alpha_only = (f->disp3dcnt & (1u << 6)) != 0;
+#ifndef HGSS_PROFILE_OFF
+    if (requested && (alpha_only || (f->clear_color & (1u << 15)) != 0)) {
+        ++s_stats.unsupported; /* alpha-only fog, or a fogged rear plane */
+    }
+#endif
+    s_fog_frame = requested && !alpha_only && !(kj_script_debug() & KJ_DEBUG_NO_FOG);
+    if (!s_fog_frame) {
+        return;
+    }
+
+    const unsigned shift = (f->disp3dcnt >> 8) & 15u;
+    const uint32_t color = kj_fog_color(f->fog_color);
+    float data[KJ_FOG_LUT_FLOATS];
+    /* The PICA's depth is the DS's in W mode, and 1 - the DS's in Z mode
+     * (near = 1, make_fixup). Neither depends on the world scale. */
+    kj_fog_lut(f->fog_table, f->fog_offset, shift, !kj_g3d_wbuffer(), data);
+    FogLut_FromArray(&s_fog_lut, data);
+    C3D_FogColor(color);
+    C3D_FogLutBind(&s_fog_lut);
+
+#ifndef HGSS_PROFILE_OFF
+    static uint32_t logged;
+    const uint32_t key =
+        (f->fog_color << 4) ^ f->fog_offset ^ ((uint32_t)(f->disp3dcnt & 0xF00u) << 16);
+    if (key != logged) {
+        logged = key;
+        kj_log("[fog] on: colour %06lx offset %u shift %u", (unsigned long)color,
+               (unsigned)(f->fog_offset & 0x7FFFu), shift);
+    }
+#endif
 }
 
 static void upload_palette(const kj_g3_batch *b, float fix[4][4]) {
@@ -327,7 +388,7 @@ static int union_find_or_add(kj_g3_matrix *u, unsigned *count, unsigned cap,
 }
 
 /* Set every GPU state input of `b` except the matrix palette: program and
- * lighting, viewport fixup, texture, TEV, cull, depth, blend. */
+ * lighting, viewport fixup, texture, TEV, fog, cull, depth, blend. */
 static void apply_batch_state(const kj_g3_batch *b, bool translucent, uint32_t disp3dcnt,
                               uint32_t dbg, bool wbuffer, const kj_target *target,
                               uint32_t *last_vp, float fix[4][4]) {
@@ -369,6 +430,9 @@ static void apply_batch_state(const kj_g3_batch *b, bool translucent, uint32_t d
         tev_for(b->poly_attr, tex != NULL);
         s_last_tev = tev;
     }
+
+    /* fog: poly_attr is in the join key, so a group shares one setting */
+    set_fog(s_fog_frame && ((b->poly_attr >> 15) & 1u) != 0);
 
     /* culling: bit 6 render back, bit 7 render front; 0 draws both */
     const unsigned faces = (b->poly_attr >> 6) & 3u;
@@ -450,10 +514,11 @@ static void draw_batch_direct(const kj_g3_frame *f, const kj_g3_batch *b, bool t
 #endif
 }
 
-/* Join `n` batches of one state group into one draw over the union of
- * their matrix palettes. False: overflow of any kind; the caller falls
- * back to direct draws (never a partial draw). */
-static bool draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsigned n,
+/* Join the longest prefix of `n` batches of one state group that fits one
+ * draw over the union of their matrix palettes and the scratch space, and
+ * return its length. 0: fewer than two fit, nothing was drawn (a batch is
+ * never split). */
+static unsigned draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsigned n,
                         bool translucent, uint32_t disp3dcnt, uint32_t dbg, bool wbuffer,
                         const kj_target *target, uint32_t *last_vp, float fix[4][4]) {
     const kj_g3_batch *b0 = members[0];
@@ -462,7 +527,7 @@ static bool draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsig
     unsigned ucount = 0;
 
     if (s_join_verts == NULL || s_join_indices == NULL) {
-        return false;
+        return 0;
     }
     /* Start each slice on a cache line so flushing it cannot affect another
      * queued draw. The vertex is 16 bytes and indices are 2 bytes. */
@@ -471,28 +536,26 @@ static bool draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsig
     kj_g3_vertex *verts = s_join_verts + vstart;
     uint16_t *indices = s_join_indices + istart;
 
-    for (unsigned i = 0; i < b0->matrix_count; ++i) {
-        if (union_find_or_add(u, &ucount, cap, &f->matrices[b0->first_matrix + i]) < 0) {
-            return false;
-        }
-    }
     uint32_t vused = 0, iused = 0;
     ++s_join_stamp;
     if (s_join_stamp == 0) {
         memset(s_join_epoch, 0, sizeof(s_join_epoch));
         ++s_join_stamp;
     }
-    for (unsigned m = 0; m < n; ++m) {
-        const kj_g3_batch *b = members[m];
+    unsigned joined = 0;
+    for (; joined < n; ++joined) {
+        const kj_g3_batch *b = members[joined];
+        /* What to roll back to if this batch does not fit. */
+        const unsigned ucount_before = ucount;
+        const uint32_t vused_before = vused, iused_before = iused;
+        bool fits = true;
         uint8_t pal[KJ_G3_PALETTE];
-        for (unsigned k = 0; k < b->matrix_count; ++k) {
+        for (unsigned k = 0; fits && k < b->matrix_count; ++k) {
             int s = union_find_or_add(u, &ucount, cap, &f->matrices[b->first_matrix + k]);
-            if (s < 0) {
-                return false;
-            }
+            fits = s >= 0;
             pal[k] = (uint8_t)s;
         }
-        for (uint32_t j = 0; j < b->index_count; ++j) {
+        for (uint32_t j = 0; fits && j < b->index_count; ++j) {
             const uint32_t v = f->indices[b->first_index + j];
             const kj_g3_vertex *ov = &f->verts[v];
             /* Lit batches pack lighting/normal data in mtx's top 3 bits
@@ -507,7 +570,8 @@ static bool draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsig
             if (s_join_epoch[v] != s_join_stamp || s_join_src[v] != ov->mtx ||
                 verts[s_join_map[v]].mtx != out) {
                 if (vstart + vused >= KJ_JOIN_MAX_VERTS) {
-                    return false;
+                    fits = false;
+                    break;
                 }
                 kj_g3_vertex nv = *ov;
                 nv.mtx = out;
@@ -517,10 +581,20 @@ static bool draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsig
                 s_join_epoch[v] = s_join_stamp;
             }
             if (istart + iused >= KJ_JOIN_MAX_INDICES) {
-                return false;
+                fits = false;
+                break;
             }
             indices[iused++] = s_join_map[v];
         }
+        if (!fits) {
+            ucount = ucount_before;
+            vused = vused_before;
+            iused = iused_before;
+            break;
+        }
+    }
+    if (joined < 2) {
+        return 0;
     }
 
     apply_batch_state(b0, translucent, disp3dcnt, dbg, wbuffer, target, last_vp, fix);
@@ -560,7 +634,7 @@ static bool draw_joined(const kj_g3_frame *f, const kj_g3_batch **members, unsig
     ++s_stats.draws;
     s_stats.triangles += iused / 3u;
 #endif
-    return true;
+    return joined;
 }
 
 static void draw_pass(const kj_target *target, bool translucent_pass, uint32_t disp3dcnt,
@@ -599,9 +673,9 @@ static void draw_pass(const kj_target *target, bool translucent_pass, uint32_t d
             continue;
         }
 
-        /* Opaque: extend a state group while join_key_equal holds, then try
-         * one joined draw over a union palette; any overflow falls back to
-         * the direct path for the whole group (never a partial join). */
+        /* Opaque: extend a state group while join_key_equal holds, then draw
+         * it as union-palette joins of as many batches as fit each, in
+         * order; a batch that joins nothing takes the direct path. */
         const kj_g3_batch *members[KJ_G3_MAX_BATCHES > 256 ? 256 : 256];
         unsigned n = 1;
         members[0] = b;
@@ -609,28 +683,31 @@ static void draw_pass(const kj_target *target, bool translucent_pass, uint32_t d
             members[n] = &f->batches[i + n];
             ++n;
         }
-        bool drawn = false;
-        if (n > 1 && !(dbg & (KJ_DEBUG_NO_JOIN |
-                              ((b->flags & KJ_G3_BATCH_LIT) ? KJ_DEBUG_NO_JOIN_LIT : 0)))) {
+        const bool may_join = !(dbg & (KJ_DEBUG_NO_JOIN |
+                                       ((b->flags & KJ_G3_BATCH_LIT) ? KJ_DEBUG_NO_JOIN_LIT : 0)));
+        for (unsigned start = 0; start < n;) {
+            unsigned drawn = 0;
+            if (may_join && n - start > 1) {
 #ifndef HGSS_PROFILE_OFF
-            ++s_stats.join_groups;
+                ++s_stats.join_groups;
 #endif
-            drawn =
-                draw_joined(f, members, n, false, disp3dcnt, dbg, wbuffer, target, &last_vp, fix);
+                drawn = draw_joined(f, members + start, n - start, false, disp3dcnt, dbg, wbuffer,
+                                    target, &last_vp, fix);
 #ifndef HGSS_PROFILE_OFF
-            if (drawn) {
-                ++s_stats.joined_groups;
-                s_stats.joined_batches += n;
-            } else {
-                ++s_stats.join_declined;
-            }
+                if (drawn != 0) {
+                    ++s_stats.joined_groups;
+                    s_stats.joined_batches += drawn;
+                } else {
+                    ++s_stats.join_declined;
+                }
 #endif
-        }
-        if (!drawn) {
-            for (unsigned m = 0; m < n; ++m) {
-                draw_batch_direct(f, members[m], false, disp3dcnt, dbg, wbuffer, target, &last_vp,
-                                  fix);
             }
+            if (drawn == 0) {
+                draw_batch_direct(f, members[start], false, disp3dcnt, dbg, wbuffer, target,
+                                  &last_vp, fix);
+                drawn = 1;
+            }
+            start += drawn;
         }
         i += n;
     }
@@ -660,11 +737,6 @@ void kj_g3d_draw(const kj_target *target, bool wide, uint8_t stencil_flags, uint
 #ifndef HGSS_PROFILE_OFF
     s_stats.box_culled_far += f->box_culled_far;
 #endif
-    if (f->disp3dcnt & (1u << 7)) {
-#ifndef HGSS_PROFILE_OFF
-        ++s_stats.unsupported; /* fog */
-#endif
-    }
     if (f->disp3dcnt & (1u << 5)) {
 #ifndef HGSS_PROFILE_OFF
         ++s_stats.unsupported; /* edge marking (baseline excluded) */
@@ -682,6 +754,8 @@ void kj_g3d_draw(const kj_target *target, bool wide, uint8_t stencil_flags, uint
     s_last_pal = NULL;
     s_last_cull = s_last_depth = s_last_blend = 0xFFFFFFFFu;
     s_shininess_valid = false;
+    s_fog_unit = false;
+    fog_begin(f);
     C3D_BufInfo *bi = C3D_GetBufInfo();
     BufInfo_Init(bi);
     BufInfo_Add(bi, f->verts, sizeof(kj_g3_vertex), 4, 0x2130);
@@ -724,6 +798,7 @@ void kj_g3d_draw(const kj_target *target, bool wide, uint8_t stencil_flags, uint
 
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C3D_CullFace(GPU_CULL_NONE);
+    set_fog(false); /* left on, it fogs the 2D draws that follow */
     kj_gpu_invalidate();
     kj_perf_add(KJ_PERF_G3D, kj_perf_now() - t0);
 }
