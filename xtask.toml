@@ -1,0 +1,25 @@
+# Settings for engine/tools/xtask. See engine/docs/quality.md. The engine
+# itself is checked in its own repository.
+
+source_dirs = ["src", "tests", "tools"]
+include_dirs = ["src", "engine/src", "engine/src/runtime"]
+line_limit = 1500
+checks = ["line-limit", "fmt", "unbraced", "own-header", "headers", "guards", "forbidden", "engine-pin"]
+
+[check_exclude]
+# Adapted SDK headers and transcribed tables: kept in the layout of their
+# sources, to compare against them.
+fmt = [
+    "src/compat/hgss/include",
+    "src/compat/hgss/src/ds_sound_tables.c",
+    "src/compat/hgss/src/nns_data.c",
+    "src/compat/hgss/src/nns_tables_gfd.c",
+    "src/compat/hgss/src/nns_tables_nns.c",
+    "src/compat/hgss/src/nns_volume_table.c",
+    "src/compat/hgss/src/sdk_data.c",
+    "src/compat/hgss/src/snd_arm7_data.c",
+]
+
+[tests.host]
+command = ["python", "tests/native/run_host.py"]
+requires = ["cc"]
