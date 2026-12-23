@@ -1,0 +1,59 @@
+From 0aa13e8bca35d53ff0460999a80e30cbaa3ec852 Mon Sep 17 00:00:00 2001
+From: terezi <jules@foxtails.me>
+Date: Wed, 23 Dec 2026 05:23:25 -0500
+Subject: [PATCH] Ask whether a box is in view in one call (SDK_PORT_3DS)
+
+The field tests every map object before drawing it, about 70 times a picture
+in the busiest maps, and each test sent eight geometry commands, among them
+the whole 63-word global state. Fall back to those when commands are queued.
+---
+ src/model_box_test.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/src/model_box_test.c b/src/model_box_test.c
+index 8998bc4..44f9a78 100644
+--- a/src/model_box_test.c
++++ b/src/model_box_test.c
+@@ -18,6 +18,9 @@ static void GF3d_SetBoxTestParams(s16 x, s16 y, s16 z, s16 width, s16 height, s1
+ static BOOL GF3d_RunBoxTest(const BoxTestParams *box);
+ 
+ int G3X_GetBoxTestResult(u32 *result);
++#ifdef SDK_PORT_3DS
++int NNS_G3dPortBoxTest(const u32 *scale, const u32 *box);
++#endif
+ 
+ BOOL GF3d_ModelBoxTest(NNSG3dResMdl *model, const VecFx32 *translation, const MtxFx33 *rotation, VecFx32 *baseScale) {
+     BoxTestParams box;
+@@ -33,6 +36,15 @@ BOOL GF3d_ModelBoxTest(NNSG3dResMdl *model, const VecFx32 *translation, const Mt
+     MI_Copy36B(rotation, &NNS_G3dGlb.prmBaseRot);
+     NNS_G3dGlb.flag &= ~0xA4;
+     NNS_G3dGlbSetBaseScale(baseScale);
++#ifdef SDK_PORT_3DS
++    /* One call instead of eight: most tested objects are never drawn, and the
++     * next flush replaces the state this one would send. */
++    scale[0] = scale[1] = scale[2] = info->boxPosScale;
++    result = NNS_G3dPortBoxTest(scale, (const u32 *)&box);
++    if (result >= 0) {
++        return result;
++    }
++#endif
+     NNS_G3dGlbFlushP();
+     NNS_G3dGeBufferOP_N(G3OP_MTX_PUSH, NULL, 0);
+     scaleValue = info->boxPosScale;
+@@ -53,6 +65,16 @@ BOOL GF3d_BoundsBoxTest(const VecFx32 *translation, const BoxTestBounds *bounds)
+ 
+     GF3d_SetBoxTestParams(0, 0, 0, bounds->width, bounds->height, bounds->depth, &box);
+     NNS_G3dGlbSetBaseTrans(translation);
++#ifdef SDK_PORT_3DS
++    {
++        const u32 scale[3] = { (u32)(bounds->scaleX << FX32_SHIFT), (u32)(bounds->scaleY << FX32_SHIFT),
++                               (u32)(bounds->scaleZ << FX32_SHIFT) };
++        result = NNS_G3dPortBoxTest(scale, (const u32 *)&box);
++        if (result >= 0) {
++            return result;
++        }
++    }
++#endif
+     NNS_G3dGlbFlushP();
+     NNS_G3dGeBufferOP_N(G3OP_MTX_PUSH, NULL, 0);
+     {
