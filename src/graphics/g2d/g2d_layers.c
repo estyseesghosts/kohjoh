@@ -151,6 +151,7 @@ bool kj_g2d_run_begin(kj_g2d_run *r, uint32_t cap) {
     r->count = 0;
     r->char_lo = UINT32_MAX;
     r->char_hi = 0;
+    r->incomplete = false;
     if (r->ext) {
         return r->v != NULL;
     }
@@ -235,7 +236,11 @@ uint32_t kj_g2d_text_bg(const kj_g2d_span *c, int bg, kj_g2d_run *out) {
              * so a tile that was blank at build time must still widen the
              * range or later glyph writes into it are never noticed. */
             run_note(out, t.slot, toff, tile_bytes);
-            if (!t.valid || t.transparent) {
+            if (!t.valid) {
+                out->incomplete = true;
+                continue;
+            }
+            if (t.transparent) {
                 continue;
             }
             if (out->count >= out->cap) {
@@ -250,6 +255,99 @@ uint32_t kj_g2d_text_bg(const kj_g2d_span *c, int bg, kj_g2d_run *out) {
         }
     }
     return out->count;
+}
+
+/* ---------------------------------------------------------- edge bands */
+
+/*
+ * Each 8-line row's tile at the DS screen's left and right edge, its edge
+ * column stretched across the 32-column band beside it, so a border, window
+ * frame or fade carries on instead of showing the backdrop. The tiles are
+ * among those kj_g2d_text_bg() emits, so a retained layer's slot pins and
+ * character-range check already cover them.
+ *
+ * The tiles sampled are those holding screen columns 0 and 248, on an
+ * 8-line screen grid: with a fine scroll that is up to 7 pixels off the
+ * DS screen's true edge.
+ */
+uint32_t kj_g2d_edge_bands(const kj_g2d_span *c, int bg, kj_v2d *v, uint32_t cap,
+                           bool *incomplete) {
+    const uint16_t cnt = r16(c->regs, 0x08 + 2 * bg);
+    const int hofs = r16(c->regs, 0x10 + 4 * bg) & 0x1FF;
+    const int vofs = r16(c->regs, 0x12 + 4 * bg) & 0x1FF;
+    const int size = cnt >> 14;
+    const int w = (size & 1) ? 512 : 256;
+    const int h = (size & 2) ? 512 : 256;
+    const bool bpp8 = (cnt & 0x80) != 0;
+    uint32_t char_base = ((cnt >> 2) & 15u) * 0x4000u;
+    uint32_t scr_base = ((cnt >> 8) & 31u) * 0x800u;
+    if (c->engine == 0) {
+        char_base += ((c->dispcnt >> 24) & 7u) * 0x10000u;
+        scr_base += ((c->dispcnt >> 27) & 7u) * 0x10000u;
+    }
+    const bool ext = bpp8 && (c->dispcnt & (1u << 30));
+    const int ext_slot = bg < 2 ? bg + (((cnt >> 13) & 1) ? 2 : 0) : bg;
+    const uint32_t tile_bytes = bpp8 ? 64u : 32u;
+    const uint32_t mask = c->bg_vram_size - 1u;
+    const uint32_t source = (uint32_t)(c->engine * 2);
+    const int sy0 = c->y0 & ~7;
+    const int sy1 = (c->y1 + 7) & ~7;
+    uint32_t n = 0;
+
+    if ((uint32_t)((sy1 - sy0) / 8) * 2u > cap) {
+        return 0;
+    }
+    for (int sy = sy0; sy < sy1; sy += 8) {
+        const int my = (sy + vofs) & (h - 1);
+        const uint32_t row_base = scr_base + (uint32_t)((my >> 8) * (w >> 8)) * 0x800u +
+                                  (uint32_t)((my & 255) >> 3) * 64u;
+        for (int side = 0; side < 2; ++side) {
+            const int mx = ((side ? 248 : 0) + hofs) & (w - 1);
+            const uint32_t addr =
+                (row_base + (uint32_t)(mx >> 8) * 0x800u + (uint32_t)((mx & 255) >> 3) * 2u) & mask;
+            const uint16_t entry = (uint16_t)(c->bg_vram[addr] | (c->bg_vram[addr + 1] << 8));
+            const uint32_t toff = (char_base + (entry & 0x3FFu) * tile_bytes) & mask;
+            const int pbank = entry >> 12;
+            uint32_t pal_id;
+            kj_palette *pal;
+            if (!bpp8) {
+                pal = pal_4bpp(c->in, c->engine, 0, pbank, &pal_id);
+            } else if (ext) {
+                pal = pal_ext_bg(c->in, c->engine, ext_slot, pbank, &pal_id);
+            } else {
+                pal = pal_256(c->in, c->engine, 0, &pal_id);
+            }
+            const kj_tile_ref t = kj_atlas_tile(source, c->bg_vram + toff, toff, bpp8, pal, pal_id);
+            if (!t.valid) {
+                *incomplete = true;
+                continue;
+            }
+            if (t.transparent) {
+                continue;
+            }
+            int16_t u0, v0, u1, v1;
+            kj_atlas_slot_uv(t.slot, &u0, &v0, &u1, &v1);
+            const bool hf = ((entry >> 10) & 1) != 0;
+            const bool vf = ((entry >> 11) & 1) != 0;
+            /* The centre of the tile's outer column (flips considered), from
+             * its top row's centre to its bottom row's. */
+            const int col = side ? (hf ? 0 : 7) : (hf ? 7 : 0);
+            const int16_t u = (int16_t)(u0 + col * KJ_ATLAS_UV_UNIT + KJ_ATLAS_UV_UNIT / 2);
+            const int16_t top = (int16_t)(v0 + KJ_ATLAS_UV_UNIT / 2);
+            const int16_t bottom = (int16_t)(top + 7 * KJ_ATLAS_UV_UNIT);
+            const int16_t vt = vf ? bottom : top;
+            const int16_t vb = vf ? top : bottom;
+            const int x = side ? 256 : KJ_LAYOUT_LEFT;
+            const int x1 = side ? KJ_LAYOUT_RIGHT : 0;
+            kj_v2d *q = v + n * 4u;
+            q[0] = (kj_v2d){(int16_t)x, (int16_t)sy, u, vt, 255, 255, 255, 255};
+            q[1] = (kj_v2d){(int16_t)x1, (int16_t)sy, u, vt, 255, 255, 255, 255};
+            q[2] = (kj_v2d){(int16_t)x, (int16_t)(sy + 8), u, vb, 255, 255, 255, 255};
+            q[3] = (kj_v2d){(int16_t)x1, (int16_t)(sy + 8), u, vb, 255, 255, 255, 255};
+            ++n;
+        }
+    }
+    return n;
 }
 
 /* ---------------------------------------------------------- affine BGs */
@@ -508,7 +606,11 @@ uint32_t kj_g2d_objs(const kj_g2d_span *c, int prio, bool semi, kj_g2d_run *out)
                 /* As in kj_g2d_text_bg: track blank tiles too, or later OBJ tile
                  * writes into them are invisible to the reuse check. */
                 run_note(out, t.slot, off, tile_bytes);
-                if (!t.valid || t.transparent) {
+                if (!t.valid) {
+                    out->incomplete = true;
+                    continue;
+                }
+                if (t.transparent) {
                     continue;
                 }
                 kj_v2d *v = out->v + out->count * 4u;

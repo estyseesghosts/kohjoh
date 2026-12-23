@@ -32,6 +32,24 @@ void kj_g2d_set_xform(const kj_target *t) {
     kj_g2d_set_xform_x(t, 1.0f, 0.0f);
 }
 
+static void set_view_xform(const kj_target *t, const kj_g2d_view *v) {
+    /* y_phys = y * sy + oy ; x_phys = x * sx + ox */
+    const float half_w = t->width / 2.0f;
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, kj_gpu_uloc_2d_xform(), -v->sy / 120.0f, 1.0f - v->oy / 120.0f,
+                  -v->sx / half_w, 1.0f - v->ox / half_w);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, kj_gpu_uloc_2d_uvscale(),
+                  1.0f / (KJ_ATLAS_SIZE * KJ_ATLAS_UV_UNIT),
+                  -1.0f / (KJ_ATLAS_SIZE * KJ_ATLAS_UV_UNIT), 0.0f, 1.0f);
+}
+
+void kj_g2d_set_span_xform(const kj_g2d_span *c) {
+    if (c->view != NULL) {
+        set_view_xform(c->target, c->view);
+    } else {
+        kj_g2d_set_xform(c->target);
+    }
+}
+
 int kj_g2d_phys_x(const kj_target *t, int x) {
     return (int)lroundf(t->offset_x + (float)x * t->scale);
 }
@@ -101,11 +119,11 @@ static bool rect_quad(int x0, int y0, int x1, int y1, uint32_t rgba, uint32_t *f
 }
 
 static bool wide_3d(const kj_g2d_span *c) {
-    return c->screen == KJ_SCREEN_TOP && (c->dispcnt & 0x108u) == 0x108u;
+    return c->view == NULL && c->screen == KJ_SCREEN_TOP && (c->dispcnt & 0x108u) == 0x108u;
 }
 
 void kj_g2d_open_wide_3d_scissor(const kj_g2d_span *c) {
-    if (wide_3d(c) && !c->nrows) {
+    if ((wide_3d(c) && !c->nrows) || c->edge_stretch) {
         kj_gpu_scissor(c->target->width, kj_g2d_phys_x(c->target, KJ_LAYOUT_LEFT),
                        kj_g2d_phys_y(c->target, c->y0), kj_g2d_phys_x(c->target, KJ_LAYOUT_RIGHT),
                        kj_g2d_phys_y(c->target, c->y1));
@@ -155,7 +173,7 @@ void kj_g2d_write_windows(const kj_g2d_span *c) {
          * and leaves only DS column 255 outside, a one-pixel edge column on
          * the DS that would otherwise become a strip of field mid-picture. */
         kj_g2d_open_wide_3d_scissor(c);
-        if (c->nrows || wide_3d(c)) {
+        if (c->nrows || wide_3d(c) || c->edge_stretch) {
             const int n = nx;
             for (int i = 0; i < n; ++i) {
                 if (xs[i][0] >= xs[i][1]) {
@@ -228,8 +246,12 @@ void kj_g2d_master_brightness(const kj_g2d_span *c, uint16_t mb) {
     if (!rect_quad(-64, 0, 320, 192, mode == 1 ? 0xFFFFFFFFu : 0xFF000000u, &q)) {
         return;
     }
-    (void)c;
-    kj_gpu_scissor_off();
+    if (c->view != NULL) {
+        kj_gpu_scissor(c->target->width, c->view->clip_x0, c->view->clip_y0, c->view->clip_x1,
+                       c->view->clip_y1);
+    } else {
+        kj_gpu_scissor_off();
+    }
     kj_gpu_tev_vertex_color();
     C3D_BlendingColor(k << 24);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_CONSTANT_ALPHA, GPU_ONE_MINUS_CONSTANT_ALPHA,
@@ -258,4 +280,117 @@ void kj_g2d_side_black(void) {
     kj_gpu_draw_quads(q2, 1);
 }
 
-/* Window/blend state functions follow. */
+/* ------------------------------------------------- physical-pixel prims */
+
+/* A rectangle in physical pixels clipped to the target, as one quad. */
+static bool clipped_quad(kj_v2d *q, const kj_target *t, int x0, int y0, int x1, int y1,
+                         const int16_t uv[4], uint32_t rgba) {
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 > t->width ? t->width : x1;
+    y1 = y1 > 240 ? 240 : y1;
+    if (x1 <= x0 || y1 <= y0) {
+        return false;
+    }
+    const uint8_t r = rgba & 255, g = (rgba >> 8) & 255, b = (rgba >> 16) & 255, a = rgba >> 24;
+    q[0] = (kj_v2d){(int16_t)x0, (int16_t)y0, uv[0], uv[1], r, g, b, a};
+    q[1] = (kj_v2d){(int16_t)x1, (int16_t)y0, uv[2], uv[1], r, g, b, a};
+    q[2] = (kj_v2d){(int16_t)x0, (int16_t)y1, uv[0], uv[3], r, g, b, a};
+    q[3] = (kj_v2d){(int16_t)x1, (int16_t)y1, uv[2], uv[3], r, g, b, a};
+    return true;
+}
+
+/* GPU state for quads whose coordinates are the target's physical pixels.
+ * The screen's last picture is no longer what the screen draw left. */
+static void begin_physical(int screen, const kj_target *t) {
+    const kj_g2d_view identity = {1.0f, 1.0f, 0.0f, 0.0f, 0, 0, t->width, 240};
+
+    kj_g2d_memo[screen].drawn = false;
+    kj_gpu_invalidate();
+    C3D_FrameDrawOn(t->rt);
+    kj_gpu_use_program(KJ_PROGRAM_2D);
+    set_view_xform(t, &identity);
+    kj_g2d_blend_off();
+    C3D_CullFace(GPU_CULL_NONE);
+    C3D_StencilTest(false, GPU_ALWAYS, 0, 0, 0);
+    kj_gpu_scissor(t->width, 0, 0, t->width, 240);
+}
+
+void kj_g2d_fill_rects(int screen, const kj_g2d_rect *rects, int count) {
+    static const int16_t no_uv[4];
+    uint32_t first, n = 0;
+
+    if (rects == NULL || count <= 0) {
+        return;
+    }
+    const kj_target *t = kj_target_get(screen);
+    kj_v2d *v = kj_gpu_quads_alloc((uint32_t)count, &first);
+    if (v == NULL) {
+        return;
+    }
+    for (int i = 0; i < count; ++i) {
+        const kj_g2d_rect *r = &rects[i];
+        if (clipped_quad(v + n * 4u, t, r->x0, r->y0, r->x1, r->y1, no_uv, r->rgba)) {
+            ++n;
+        }
+    }
+    kj_gpu_quads_reset_to(first + n);
+    if (n == 0) {
+        return;
+    }
+    begin_physical(screen, t);
+    kj_gpu_tev_vertex_color();
+    C3D_DepthTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    kj_gpu_draw_quads(first, n);
+}
+
+void kj_g2d_tiles(int screen, const kj_g2d_tile_rect *rects, int count) {
+    uint32_t first, n = 0;
+
+    if (rects == NULL || count <= 0) {
+        return;
+    }
+    const kj_target *t = kj_target_get(screen);
+    kj_v2d *v = kj_gpu_quads_alloc((uint32_t)count, &first);
+    if (v == NULL) {
+        return;
+    }
+    for (int i = 0; i < count; ++i) {
+        const kj_g2d_tile_rect *r = &rects[i];
+        int16_t uv[4];
+        kj_atlas_slot_uv(r->slot, &uv[0], &uv[1], &uv[2], &uv[3]);
+        if (clipped_quad(v + n * 4u, t, r->x0, r->y0, r->x1, r->y1, uv, r->rgba)) {
+            ++n;
+        }
+    }
+    kj_gpu_quads_reset_to(first + n);
+    if (n == 0) {
+        return;
+    }
+    begin_physical(screen, t);
+    kj_gpu_bind_texture(0, kj_atlas_texture());
+    kj_gpu_tev_texture_modulate();
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_AlphaTest(true, GPU_GREATER, 0);
+    kj_gpu_draw_quads(first, n);
+}
+
+void kj_g2d_view_clear(const kj_g2d_span *c, uint32_t rgba, uint8_t stencil) {
+    static const int16_t no_uv[4];
+    const kj_g2d_view *view = c->view;
+    uint32_t first;
+    kj_v2d *v = kj_gpu_quads_alloc(1, &first);
+
+    if (v == NULL || !clipped_quad(v, c->target, view->clip_x0, view->clip_y0, view->clip_x1,
+                                   view->clip_y1, no_uv, rgba)) {
+        return;
+    }
+    begin_physical(c->screen, c->target);
+    kj_gpu_tev_vertex_color();
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_StencilTest(true, GPU_ALWAYS, stencil, 0, 0xFF);
+    C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_REPLACE);
+    kj_gpu_draw_quads(first, 1);
+}

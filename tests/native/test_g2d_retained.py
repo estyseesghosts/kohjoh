@@ -44,6 +44,7 @@ PARTS = {
     "OBJ_KEEP": function(RETAINED, "void kj_g2d_obj_cache_keep("),
     "CACHE_ALLOC": function(RETAINED, "bool kj_g2d_cache_alloc("),
     "BAND_ALLOC": function(RETAINED, "bool kj_g2d_band_alloc("),
+    "EDGE_ALLOC": function(RETAINED, "bool kj_g2d_edge_alloc("),
     "RESET": function(RETAINED, "void kj_g2d_layer_cache_reset("),
     "BEGIN_FRAME": function(G2D, "void kj_g2d_begin_frame("),
 }
@@ -59,6 +60,7 @@ TEST_C = Template(r"""
 #define HGSS_PROFILE_OFF
 #define KJ_G2D_MAP_MAX 8192u
 #define KJ_G2D_CACHE_QUADS 2304u
+#define KJ_G2D_EDGE_QUADS 48u
 
 typedef struct {
     int16_t x, y;
@@ -78,7 +80,7 @@ typedef struct {
     int8_t oam_wide_dx[128];
     uint16_t slots[KJ_G2D_CACHE_QUADS];
     uint32_t count;
-    kj_v2d *quads, *band;
+    kj_v2d *quads, *band, *edge;
 } kj_g2d_layer_cache;
 
 typedef struct kj_g2d_bg_cache_source {
@@ -153,6 +155,7 @@ $OBJ_KEEP
 #define linearFree test_linear_free
 $CACHE_ALLOC
 $BAND_ALLOC
+$EDGE_ALLOC
 $RESET
 #undef linearAlloc
 #undef linearFree
@@ -271,14 +274,18 @@ static void test_storage_allocation(void) {
     assert(!kj_g2d_band_alloc(&lc) && lc.band == NULL);
     s_fail_linear = false;
     assert(kj_g2d_band_alloc(&lc) && lc.band != NULL);
+    s_fail_linear = true;
+    assert(!kj_g2d_edge_alloc(&lc) && lc.edge == NULL);
+    s_fail_linear = false;
+    assert(kj_g2d_edge_alloc(&lc) && lc.edge != NULL);
 
     const unsigned allocs = s_linear_allocs;
     const unsigned frees = s_linear_frees;
-    assert(allocs == 2u && frees == 0u);
+    assert(allocs == 3u && frees == 0u);
     kj_g2d_layer_cache_reset(&lc);
-    assert(s_linear_frees == frees + 2u && lc.quads == NULL && lc.band == NULL);
+    assert(s_linear_frees == frees + 3u && lc.quads == NULL && lc.band == NULL && lc.edge == NULL);
     kj_g2d_layer_cache_reset(&lc); /* repeated reset must not free twice */
-    assert(s_linear_frees == frees + 2u);
+    assert(s_linear_frees == frees + 3u);
     puts("PASS retained storage: failed allocation, ownership and single free");
 }
 

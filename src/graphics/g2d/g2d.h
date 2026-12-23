@@ -16,6 +16,45 @@ void kj_g2d_exit(void);
  * colour effects and master brightness. */
 void kj_screen_draw(int screen, int engine, const kj_frame_input *in);
 
+/* Where a view draw goes on a target: DS pixel (x, y) maps to
+ * (x * sx + ox, y * sy + oy), clipped to the physical rectangle
+ * [clip_x0, clip_x1) x [clip_y0, clip_y1). */
+typedef struct kj_g2d_view {
+    float sx, sy;
+    float ox, oy;
+    int clip_x0, clip_y0, clip_x1, clip_y1;
+} kj_g2d_view;
+
+/* Draw one DS engine's display through `view` without clearing the target:
+ * pixels outside the clip rectangle are left as they are. A view draw has
+ * no wide layout or side bands. The 3D layer is not mapped
+ * through the view: it draws as on the whole target. `view` is borrowed for
+ * the call; NULL or a clip rectangle off the target draws nothing. */
+void kj_screen_draw_view(int screen, int engine, const kj_frame_input *in, const kj_g2d_view *view);
+
+/* Solid rectangles in the target's physical pixels (no DS scaling), drawn
+ * in one pass. `rects` is borrowed for the call. */
+typedef struct kj_g2d_rect {
+    int x0, y0, x1, y1;
+    uint32_t rgba; /* r | g << 8 | b << 16 | a << 24 */
+} kj_g2d_rect;
+void kj_g2d_fill_rects(int screen, const kj_g2d_rect *rects, int count);
+
+/* Atlas tiles stretched over physical-pixel rectangles (nearest), in one
+ * pass. `slot` is from kj_atlas_tile() this frame; `rgba` modulates the
+ * tile. `rects` is borrowed for the call. */
+typedef struct kj_g2d_tile_rect {
+    int x0, y0, x1, y1;
+    uint16_t slot;
+    uint32_t rgba; /* r | g << 8 | b << 16 | a << 24 */
+} kj_g2d_tile_rect;
+void kj_g2d_tiles(int screen, const kj_g2d_tile_rect *rects, int count);
+
+/* Fill the top screen's 32-column side bands by stretching each text BG's
+ * edge tiles, and run windows that reach a DS screen edge across those
+ * bands. Off by default. Has no effect while a wide layout is active. */
+void kj_g2d_set_edge_stretch(bool enabled);
+
 typedef struct kj_g2d_stats {
     uint32_t bg_quads, obj_quads, draws, spans;
     uint32_t unsupported_modes; /* modes drawn as nothing; must be zero in the corpus */

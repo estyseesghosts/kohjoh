@@ -54,6 +54,13 @@
 
 kj_g2d_stats kj_g2d_counters;
 
+static bool s_edge_stretch;
+
+void kj_g2d_set_edge_stretch(bool enabled) {
+    s_edge_stretch = enabled;
+    kj_g2d_memo[KJ_SCREEN_TOP].drawn = false;
+}
+
 /* ------------------------------------------------------------- passes */
 
 /* x' = k * x + add before the target's own mapping (wide layouts: k = 1
@@ -253,7 +260,8 @@ static void text_key(const kj_g2d_span *c, int bg, uint8_t key[16]) {
     memcpy(key + 6, &d, 4);
     key[10] = (uint8_t)c->engine;
     key[11] = c->nrows ? 1 : 0;                   /* wide quads (-64..320) */
-    key[12] = c->screen == KJ_SCREEN_TOP ? 1 : 0; /* wide-art bands: top only */
+    key[12] = c->screen == KJ_SCREEN_TOP && c->view == NULL ? 1 : 0; /* wide-art bands */
+    key[13] = c->edge_stretch ? 1 : 0;
 }
 
 static void text_map_range(const kj_g2d_span *c, int bg, uint32_t *off, uint32_t *len) {
@@ -466,7 +474,8 @@ static uint32_t layer_bands(const kj_g2d_span *c, int bg, kj_v2d *v) {
 }
 
 /* A text BG, retained when possible. */
-static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawable *band) {
+static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawable *band,
+                             drawable *edge) {
     kj_g2d_layer_cache *lc = &kj_g2d_bg_cache[c->engine][bg];
     const uint16_t *pal = kj_g2d_pltt_ptr(c->in->mem, c->engine, 0);
     uint8_t key[16];
@@ -481,6 +490,8 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
         out->count = lc->count;
         band->base = lc->band;
         band->count = lc->band_count;
+        edge->base = lc->edge;
+        edge->count = lc->edge_count;
 #ifndef HGSS_PROFILE_OFF
         ++kj_g2d_reused_layers;
 #endif
@@ -490,7 +501,8 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
         return false;
     }
     lc->band_count = 0;
-    if (c->screen == KJ_SCREEN_TOP && !(kj_script_debug() & KJ_DEBUG_NO_WIDEART) &&
+    if (c->screen == KJ_SCREEN_TOP && c->view == NULL &&
+        !(kj_script_debug() & KJ_DEBUG_NO_WIDEART) &&
         (kj_wideart_count() > 0 || (kj_script_debug() & KJ_DEBUG_ART_KEYS))) {
         kj_g2d_band_alloc(lc); /* retained module owns the allocation */
         if (lc->band != NULL) {
@@ -499,6 +511,18 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     }
     band->base = lc->band;
     band->count = lc->band_count;
+    bool edge_incomplete = false;
+    lc->edge_count = 0;
+    if (c->edge_stretch) {
+        if (kj_g2d_edge_alloc(lc)) {
+            lc->edge_count =
+                kj_g2d_edge_bands(c, bg, lc->edge, KJ_G2D_EDGE_QUADS, &edge_incomplete);
+        } else {
+            edge_incomplete = true;
+        }
+    }
+    edge->base = lc->edge;
+    edge->count = lc->edge_count;
     kj_g2d_run r;
     memset(&r, 0, sizeof(r));
     r.ext = true;
@@ -507,6 +531,9 @@ static bool text_bg_retained(const kj_g2d_span *c, int bg, drawable *out, drawab
     r.slots = lc->slots;
     kj_g2d_text_bg(c, bg, &r);
     kj_g2d_bg_cache_keep(lc, &src, r.char_lo, r.char_hi);
+    if (r.incomplete || edge_incomplete) {
+        lc->valid = false;
+    }
     lc->count = r.count;
     out->base = lc->quads;
     out->count = r.count;
@@ -551,6 +578,7 @@ static bool objs_retained(const kj_g2d_span *c, drawable sub[9]) {
         return false;
     }
     uint32_t used = 0, lo = UINT32_MAX, hi = 0;
+    bool incomplete = false;
     for (int i = 0; i < 9; ++i) {
         kj_g2d_run r;
         memset(&r, 0, sizeof(r));
@@ -562,12 +590,17 @@ static bool objs_retained(const kj_g2d_span *c, drawable sub[9]) {
         lc->sub_first[i] = used;
         lc->sub_count[i] = r.count;
         used += r.count;
-        if (r.count) {
+        incomplete |= r.incomplete;
+        /* A group of blank tiles emits no quads but is still watched. */
+        if (r.char_lo != UINT32_MAX) {
             lo = r.char_lo < lo ? r.char_lo : lo;
             hi = r.char_hi > hi ? r.char_hi : hi;
         }
     }
     kj_g2d_obj_cache_keep(lc, &src, lo == UINT32_MAX ? 0 : lo, hi);
+    if (incomplete) {
+        lc->valid = false;
+    }
     lc->count = used;
     for (int i = 0; i < 9; ++i) {
         sub[i].base = lc->quads + lc->sub_first[i] * 4u;
@@ -597,12 +630,28 @@ void kj_g2d_begin_frame(void) {
 typedef struct prepared {
     drawable bg[4];
     drawable band[4]; /* wide-art bands (retained top-screen text BGs) */
+    drawable edge[4]; /* edge-stretched side bands (text BGs) */
     bool bg_ok[4];
     bool bg_text[4];
     drawable obj[9]; /* priority * 2 + semi; [8]: OBJ-window OBJs */
     bool obj_ok;
     bool all_reused;
 } prepared;
+
+/* Edge bands for a span that is not retained: built in the frame arena. */
+static void prepare_edge(const kj_g2d_span *c, int bg, drawable *edge) {
+    bool incomplete = false; /* nothing is retained, so nothing to retry */
+    uint32_t first;
+    kj_v2d *v = kj_gpu_quads_alloc(KJ_G2D_EDGE_QUADS, &first);
+
+    if (v == NULL) {
+        return;
+    }
+    edge->base = NULL;
+    edge->first = first;
+    edge->count = kj_g2d_edge_bands(c, bg, v, KJ_G2D_EDGE_QUADS, &incomplete);
+    kj_gpu_quads_reset_to(first + edge->count);
+}
 
 static void prepare_span(const kj_g2d_span *c, bool retain, prepared *pr) {
     const int bgmode = (int)(c->dispcnt & 7u);
@@ -650,7 +699,7 @@ static void prepare_span(const kj_g2d_span *c, bool retain, prepared *pr) {
         }
         pr->bg_text[bg] = !affine && !ext16;
         if (!affine && !ext16 && retain) {
-            pr->bg_ok[bg] = text_bg_retained(c, bg, &pr->bg[bg], &pr->band[bg]);
+            pr->bg_ok[bg] = text_bg_retained(c, bg, &pr->bg[bg], &pr->band[bg], &pr->edge[bg]);
         } else {
             kj_g2d_run r;
             memset(&r, 0, sizeof(r));
@@ -665,6 +714,9 @@ static void prepare_span(const kj_g2d_span *c, bool retain, prepared *pr) {
                 pr->bg[bg].first = r.first;
                 pr->bg[bg].count = r.count;
                 pr->bg_ok[bg] = true;
+            }
+            if (c->edge_stretch && pr->bg_ok[bg] && pr->bg_text[bg]) {
+                prepare_edge(c, bg, &pr->edge[bg]);
             }
             ++kj_g2d_rebuilt_layers;
         }
@@ -701,8 +753,27 @@ static void prepare_span(const kj_g2d_span *c, bool retain, prepared *pr) {
     pr->all_reused = retain && kj_g2d_rebuilt_layers == rebuilt_before;
 }
 
+/* The physical rows a view draws DS lines [y0, y1) into; false if none. */
+static bool view_rows(const kj_g2d_view *v, int y0, int y1, int *top, int *bottom) {
+    *top = (int)((float)y0 * v->sy + v->oy);
+    *bottom = (int)((float)y1 * v->sy + v->oy);
+    if (*top < v->clip_y0) {
+        *top = v->clip_y0;
+    }
+    if (*bottom > v->clip_y1) {
+        *bottom = v->clip_y1;
+    }
+    return *top < *bottom;
+}
+
 static void restore_2d_state(const kj_g2d_span *c, int sx0) {
-    if (c->nrows) {
+    if (c->view != NULL) {
+        int top, bottom;
+        /* Spans with no rows are skipped before they are drawn. */
+        if (view_rows(c->view, c->y0, c->y1, &top, &bottom)) {
+            kj_gpu_scissor(c->target->width, c->view->clip_x0, top, c->view->clip_x1, bottom);
+        }
+    } else if (c->nrows) {
         kj_gpu_scissor(c->target->width, kj_g2d_phys_x(c->target, KJ_LAYOUT_LEFT),
                        kj_g2d_phys_y(c->target, c->y0), kj_g2d_phys_x(c->target, KJ_LAYOUT_RIGHT),
                        kj_g2d_phys_y(c->target, c->y1));
@@ -711,7 +782,7 @@ static void restore_2d_state(const kj_g2d_span *c, int sx0) {
                        sx0 + (int)(256 * c->target->scale), (int)(c->y1 * c->target->scale));
     }
     kj_gpu_use_program(KJ_PROGRAM_2D);
-    kj_g2d_set_xform(c->target);
+    kj_g2d_set_span_xform(c);
     kj_gpu_bind_texture(0, kj_atlas_texture());
     kj_gpu_tev_texture_modulate();
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
@@ -796,7 +867,7 @@ static void draw_span(kj_g2d_span *c, const prepared *pr, bool draw_3d, bool *dr
                     const bool t2 = (f.bldcnt >> 8) & 1;
                     const bool t1 = f.bldcnt & 1;
                     const bool world_2x =
-                        c->screen == KJ_SCREEN_TOP && kj_offscreen_ready() &&
+                        c->view == NULL && c->screen == KJ_SCREEN_TOP && kj_offscreen_ready() &&
                         kj_field_view_current()->effective_mode == KJ_FIELD_VIEW_2X;
                     if (world_2x) {
                         kj_offscreen_begin_world(0);
@@ -847,6 +918,12 @@ static void draw_span(kj_g2d_span *c, const prepared *pr, bool draw_3d, bool *dr
             } else {
                 draw_layer(&f, bg, &pr->bg[bg], false);
             }
+            if (pr->edge[bg].count != 0) {
+                /* Set only with edge_stretch, which opens this scissor. */
+                kj_g2d_open_wide_3d_scissor(c);
+                draw_layer(&f, bg, &pr->edge[bg], false);
+                restore_2d_state(c, sx0);
+            }
             if (pr->band[bg].count != 0 && kj_wideart_texture() != NULL) {
                 /* The bands lie outside the DS columns: open the scissor
                  * to the wide screen and sample the wide-art texture. */
@@ -880,7 +957,8 @@ static uint32_t ds_to_rgba(uint16_t c) {
            0xFFu;
 }
 
-void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
+static void screen_draw(int screen, int engine, const kj_frame_input *in,
+                        const kj_g2d_view *view) {
     const kj_target *target = kj_target_get(screen);
     const kj_ds_memory *mem = in->mem;
     kj_g2d_screen_memo *memo = &kj_g2d_memo[screen];
@@ -895,7 +973,8 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
     c.bg_vram_size = engine == 0 ? 0x80000u : 0x20000u;
     c.obj_vram = engine == 0 ? mem->obj_vram_a : mem->obj_vram_b;
     c.obj_vram_size = engine == 0 ? 0x40000u : 0x20000u;
-    if (screen == KJ_SCREEN_TOP) {
+    c.view = view;
+    if (screen == KJ_SCREEN_TOP && view == NULL) {
         const kj_layout_row *rows = in->screen.rows[engine];
         uint32_t n = in->screen.row_count[engine];
         bool overridden = kj_layout_override_get(in->screen.screen_id, engine, &rows, &n);
@@ -907,6 +986,7 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
             c.nrows = n < KJ_LAYOUT_MAX_ROWS ? n : KJ_LAYOUT_MAX_ROWS;
         }
     }
+    c.edge_stretch = s_edge_stretch && screen == KJ_SCREEN_TOP && view == NULL && c.nrows == 0;
 
     const uint8_t *io = mem->io + engine * 0x1000;
     const uint32_t dispcnt = r32(io, 0);
@@ -933,7 +1013,7 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
         c.dispcnt = dispcnt;
         prepare_span(&c, true, &pr);
         prepared_ok = true;
-        if (pr.all_reused && !has_3d && memo->drawn && memo->engine == engine &&
+        if (view == NULL && pr.all_reused && !has_3d && memo->drawn && memo->engine == engine &&
             memo->layout_generation == in->screen.generation &&
             memcmp(memo->regs, io, KJ_LINE_REG_BYTES) == 0 && memcmp(memo->pal, pal, 1024) == 0) {
 #ifndef HGSS_PROFILE_OFF
@@ -949,9 +1029,13 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
     C3D_FrameDrawOn(target->rt);
 
     if (forced_blank || display_mode == 0) {
-        C3D_RenderTargetClear(target->rt, C3D_CLEAR_ALL, 0xFFFFFFFFu, 0);
+        if (view == NULL) {
+            C3D_RenderTargetClear(target->rt, C3D_CLEAR_ALL, 0xFFFFFFFFu, 0);
+        } else {
+            kj_g2d_view_clear(&c, 0xFFFFFFFFu, 0);
+        }
         kj_gpu_use_program(KJ_PROGRAM_2D);
-        kj_g2d_set_xform(target);
+        kj_g2d_set_span_xform(&c);
         kj_g2d_master_brightness(&c, r16(io, 0x6C));
         kj_perf_add(KJ_PERF_G2D, kj_perf_now() - t0);
         return;
@@ -960,15 +1044,25 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
 #ifndef HGSS_PROFILE_OFF
         ++kj_g2d_counters.unsupported_modes; /* VRAM / main-memory display: tracked blocker */
 #endif
-        C3D_RenderTargetClear(target->rt, C3D_CLEAR_ALL, 0x000000FFu, 0);
+        if (view == NULL) {
+            C3D_RenderTargetClear(target->rt, C3D_CLEAR_ALL, 0x000000FFu, 0);
+        } else {
+            kj_g2d_view_clear(&c, 0xFF000000u, 0);
+        }
         kj_perf_add(KJ_PERF_G2D, kj_perf_now() - t0);
         return;
     }
 
     /* Depth clear: far is 0 in Z mode, 1 in W mode (g3d.c). */
     const u32 far_depth = has_3d && kj_g3d_wbuffer() ? 0xFFFFFFu : 0u;
-    C3D_RenderTargetClear(target->rt, C3D_CLEAR_ALL, ds_to_rgba(pal[0]),
-                          ((u32)bd_flags << 24) | far_depth);
+    if (view == NULL) {
+        C3D_RenderTargetClear(target->rt, C3D_CLEAR_ALL, ds_to_rgba(pal[0]),
+                              ((u32)bd_flags << 24) | far_depth);
+    } else {
+        /* The clear colour is r in the top byte; a vertex colour is r in the
+         * bottom one. */
+        kj_g2d_view_clear(&c, __builtin_bswap32(ds_to_rgba(pal[0])), bd_flags);
+    }
 
     bool drew_3d = false;
     if (prepared_ok) {
@@ -984,6 +1078,11 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
             c.y1 = y1;
             c.regs = in->lines.active ? in->lines.regs[engine][y0] : io;
             c.dispcnt = r32(c.regs, 0);
+            int top, bottom;
+            if (view != NULL && !view_rows(view, y0, y1, &top, &bottom)) {
+                y0 = y1; /* an empty scissor would be a disabled one */
+                continue;
+            }
             prepare_span(&c, false, &pr);
             draw_span(&c, &pr, has_3d, &drew_3d);
 #ifndef HGSS_PROFILE_OFF
@@ -995,18 +1094,40 @@ void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
     }
     kj_gpu_scissor_off();
     kj_gpu_use_program(KJ_PROGRAM_2D);
-    kj_g2d_set_xform(target);
-    if (screen == KJ_SCREEN_TOP && (kj_script_debug() & KJ_DEBUG_NO_SIDE_FILL)) {
+    kj_g2d_set_span_xform(&c);
+    if (screen == KJ_SCREEN_TOP && view == NULL && (kj_script_debug() & KJ_DEBUG_NO_SIDE_FILL)) {
         kj_g2d_side_black();
     }
     kj_g2d_master_brightness(&c, r16(io, 0x6C));
 
-    memo->drawn = single_span;
+    memo->drawn = single_span && view == NULL;
     memo->engine = engine;
     memo->layout_generation = in->screen.generation;
     memcpy(memo->regs, io, KJ_LINE_REG_BYTES);
     memcpy(memo->pal, pal, 1024);
     kj_perf_add(KJ_PERF_G2D, kj_perf_now() - t0);
+}
+
+void kj_screen_draw(int screen, int engine, const kj_frame_input *in) {
+    screen_draw(screen, engine, in, NULL);
+}
+
+void kj_screen_draw_view(int screen, int engine, const kj_frame_input *in,
+                         const kj_g2d_view *view) {
+    if (view == NULL) {
+        return;
+    }
+    const kj_target *t = kj_target_get(screen);
+    kj_g2d_view v = *view;
+    v.clip_x0 = v.clip_x0 < 0 ? 0 : v.clip_x0;
+    v.clip_y0 = v.clip_y0 < 0 ? 0 : v.clip_y0;
+    v.clip_x1 = v.clip_x1 > t->width ? t->width : v.clip_x1;
+    v.clip_y1 = v.clip_y1 > 240 ? 240 : v.clip_y1;
+    int top, bottom;
+    if (v.clip_x0 >= v.clip_x1 || !view_rows(&v, 0, 192, &top, &bottom)) {
+        return;
+    }
+    screen_draw(screen, engine, in, &v);
 }
 
 /* ---------------------------------------------------------------- init */

@@ -34,8 +34,15 @@ bool kj_g2d_band_alloc(kj_g2d_layer_cache *lc) {
     return lc->band != NULL;
 }
 
+bool kj_g2d_edge_alloc(kj_g2d_layer_cache *lc) {
+    if (lc->edge == NULL) {
+        lc->edge = linearAlloc(KJ_G2D_EDGE_QUADS * 4u * sizeof(kj_v2d));
+    }
+    return lc->edge != NULL;
+}
+
 void kj_g2d_layer_cache_reset(kj_g2d_layer_cache *lc) {
-    /* chars is malloc'd; quads and band are PICA-visible linear memory.
+    /* chars is malloc'd; quads, band and edge are PICA-visible linear memory.
      * Do not mix the allocator families. */
     free(lc->chars);
     if (lc->quads != NULL) {
@@ -43,6 +50,9 @@ void kj_g2d_layer_cache_reset(kj_g2d_layer_cache *lc) {
     }
     if (lc->band != NULL) {
         linearFree(lc->band);
+    }
+    if (lc->edge != NULL) {
+        linearFree(lc->edge);
     }
     memset(lc, 0, sizeof(*lc));
 }

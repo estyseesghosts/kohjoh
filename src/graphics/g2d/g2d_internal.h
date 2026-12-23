@@ -28,6 +28,10 @@ typedef struct kj_g2d_span {
     const kj_layout_row *rows;
     uint32_t nrows;
     bool battle_obj_anchors;
+    /* NULL: the whole target. */
+    const kj_g2d_view *view;
+    /* Edge-stretched side bands (top screen, no view, no wide layout). */
+    bool edge_stretch;
 } kj_g2d_span;
 
 /* A kj_g2d_run of quads: either in the frame arena (reserve a worst case, give the
@@ -42,6 +46,7 @@ typedef struct kj_g2d_run {
     bool ext;
     uint16_t *slots;
     uint32_t char_lo, char_hi;
+    bool incomplete; /* a tile found no atlas slot: rebuild, do not retain */
 } kj_g2d_run;
 
 static inline uint16_t r16(const uint8_t *regs, unsigned off) {
@@ -58,6 +63,8 @@ static inline uint32_t r32(const uint8_t *regs, unsigned off) {
  * persistent allocations; the orchestrator decides when to build. */
 #define KJ_G2D_CACHE_QUADS 2304u
 #define KJ_G2D_MAP_MAX 8192u
+/* One 32x8 quad per 8-line row on each side of a 192-line screen. */
+#define KJ_G2D_EDGE_QUADS 48u
 
 typedef struct kj_g2d_layer_cache {
     bool valid;
@@ -79,6 +86,9 @@ typedef struct kj_g2d_layer_cache {
     /* text BG on the top screen: its wide-art bands (at most 2 quads) */
     kj_v2d *band;
     uint32_t band_count;
+    /* text BG with edge stretch: its side-band quads */
+    kj_v2d *edge;
+    uint32_t edge_count;
 } kj_g2d_layer_cache;
 
 typedef struct kj_g2d_screen_memo {
@@ -99,6 +109,8 @@ bool kj_g2d_cache_alloc(kj_g2d_layer_cache *lc);
 /* Lazily acquire the wide-art band quad storage. The retained module owns
  * both its allocation and its release, like the quad array. */
 bool kj_g2d_band_alloc(kj_g2d_layer_cache *lc);
+/* The same for the KJ_G2D_EDGE_QUADS edge-band quads. */
+bool kj_g2d_edge_alloc(kj_g2d_layer_cache *lc);
 void kj_g2d_layer_cache_reset(kj_g2d_layer_cache *lc);
 bool kj_g2d_chars_same(const kj_g2d_layer_cache *lc, const uint8_t *vram);
 void kj_g2d_chars_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t lo, uint32_t hi);
@@ -158,6 +170,11 @@ extern kj_g2d_stats kj_g2d_counters;
 
 void kj_g2d_set_xform_x(const kj_target *t, float k, float add);
 void kj_g2d_set_xform(const kj_target *t);
+/* The span's mapping: its view's, or the whole target's. */
+void kj_g2d_set_span_xform(const kj_g2d_span *c);
+/* Paint a view span's clip rectangle and set its stencil: the view's
+ * equivalent of the target clear. `rgba` is r | g << 8 | b << 16 | a << 24. */
+void kj_g2d_view_clear(const kj_g2d_span *c, uint32_t rgba, uint8_t stencil);
 int kj_g2d_phys_x(const kj_target *t, int x);
 int kj_g2d_phys_y(const kj_target *t, int y);
 void kj_g2d_read_fx(const kj_g2d_span *c, kj_g2d_fx *f);
@@ -182,6 +199,11 @@ void kj_g2d_run_end(kj_g2d_run *r);
 uint32_t kj_g2d_text_bg(const kj_g2d_span *c, int bg, kj_g2d_run *out);
 uint32_t kj_g2d_affine_bg(const kj_g2d_span *c, int bg, bool ext16, kj_g2d_run *out);
 uint32_t kj_g2d_objs(const kj_g2d_span *c, int prio, bool semi, kj_g2d_run *out);
+/* A text BG's edge tiles stretched over the side bands, into `v` (room for
+ * `cap` quads). Returns the quad count; sets *incomplete when a tile found
+ * no atlas slot. */
+uint32_t kj_g2d_edge_bands(const kj_g2d_span *c, int bg, kj_v2d *v, uint32_t cap,
+                           bool *incomplete);
 
 /* Reset the per-engine palette snapshots. Called from kj_g2d_init. */
 void kj_g2d_layers_reset(void);
