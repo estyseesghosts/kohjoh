@@ -43,6 +43,7 @@ TEST_C = Template(r"""
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "runtime/kj_bytes.h"
 
 #define HGSS_PROFILE_OFF
 #define KJ_G2D_MAP_MAX 8192u
@@ -208,7 +209,7 @@ def main():
         for label, defines in (("legacy", ["-DLEGACY"]), ("production", [])):
             exe = tmp / f"wrapped_map_{label}.exe"
             subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", *defines,
-                            source.as_posix(), "-o", exe.as_posix()], check=True)
+                            "-I", (ROOT / "src").as_posix(), source.as_posix(), "-o", exe.as_posix()], check=True)
             proc = subprocess.run([exe.as_posix()], text=True, capture_output=True)
             results[label] = (proc.returncode, proc.stdout + proc.stderr)
         if results["legacy"][0] == 0:

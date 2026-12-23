@@ -56,6 +56,7 @@ TEST_C = Template(r"""
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "runtime/kj_bytes.h"
 
 #define HGSS_PROFILE_OFF
 #define KJ_G2D_MAP_MAX 8192u
@@ -309,7 +310,7 @@ def main():
         source.write_text(TEST_C, encoding="utf-8")
         exe = tmp / "g2d_retained_test.exe"
         subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra",
-                        source.as_posix(), "-o", exe.as_posix()], check=True)
+                        "-I", (ROOT / "src").as_posix(), source.as_posix(), "-o", exe.as_posix()], check=True)
         subprocess.run([exe.as_posix()], check=True)
 
 

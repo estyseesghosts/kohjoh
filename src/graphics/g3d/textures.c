@@ -15,6 +15,7 @@
 
 #include "diagnostics/log.h"
 #include "diagnostics/perf.h"
+#include "runtime/kj_bytes.h"
 
 #include <3ds.h>
 #include <stdlib.h>
@@ -148,7 +149,7 @@ static uint32_t palette_generation(void) {
         /* Count the logical comparison whether or not it says "equal". */
         bytes_compared += PAL_SLOT_BYTES;
 #endif
-        if (memcmp(s_pal_snapshot[s], slot, PAL_SLOT_BYTES) != 0) {
+        if (!kj_bytes_same(s_pal_snapshot[s], slot, PAL_SLOT_BYTES)) {
 #ifndef HGSS_PROFILE_OFF
             bytes_copied += PAL_SLOT_BYTES;
 #endif
@@ -284,7 +285,7 @@ static int differs(const uint8_t *shadow, uint32_t addr, uint32_t len) {
         if (s_tex_slot[slot] == NULL) {
             return -1;
         }
-        if (memcmp(shadow, s_tex_slot[slot] + off, n) != 0) {
+        if (!kj_bytes_same(shadow, s_tex_slot[slot] + off, n)) {
             return 1;
         }
         shadow += n;

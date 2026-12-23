@@ -10,6 +10,7 @@
 #include "graphics/g2d/g2d_internal.h"
 
 #include "graphics/resources/atlas.h"
+#include "runtime/kj_bytes.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -61,7 +62,7 @@ bool kj_g2d_chars_same(const kj_g2d_layer_cache *lc, const uint8_t *vram) {
 #ifndef HGSS_PROFILE_OFF
     kj_g2d_char_bytes_compared += lc->char_len;
 #endif
-    return lc->char_len == 0 || memcmp(lc->chars, vram + lc->char_lo, lc->char_len) == 0;
+    return lc->char_len == 0 || kj_bytes_same(lc->chars, vram + lc->char_lo, lc->char_len);
 }
 
 void kj_g2d_chars_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t lo, uint32_t hi) {
@@ -111,10 +112,10 @@ bool kj_g2d_map_matches(const kj_g2d_layer_cache *lc, const uint8_t *vram, uint3
         lc->map_len != length) {
         return false;
     }
-    if (memcmp(lc->map, vram + offset, first) != 0) {
+    if (!kj_bytes_same(lc->map, vram + offset, first)) {
         return false;
     }
-    return second == 0u || memcmp(lc->map + first, vram, second) == 0;
+    return second == 0u || kj_bytes_same(lc->map + first, vram, second);
 }
 
 void kj_g2d_map_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_size,
@@ -138,10 +139,11 @@ void kj_g2d_map_keep(kj_g2d_layer_cache *lc, const uint8_t *vram, uint32_t vram_
  * saved bytes still prove the layer reusable, and publishes a snapshot only
  * after every source has been copied successfully. */
 bool kj_g2d_bg_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *src) {
-    return lc->valid && memcmp(lc->key, src->key, 16) == 0 && memcmp(lc->pal, src->pal, 512) == 0 &&
+    return lc->valid && kj_bytes_same(lc->key, src->key, 16) &&
+           kj_bytes_same(lc->pal, src->pal, 512) &&
            kj_g2d_map_matches(lc, src->vram, src->vram_size, src->map_off, src->map_len) &&
            lc->ext_src == src->ext &&
-           (src->ext == NULL || memcmp(lc->ext, src->ext, 0x2000) == 0) &&
+           (src->ext == NULL || kj_bytes_same(lc->ext, src->ext, 0x2000)) &&
            kj_g2d_chars_same(lc, src->vram);
 }
 
@@ -163,12 +165,12 @@ void kj_g2d_bg_cache_keep(kj_g2d_layer_cache *lc, const kj_g2d_bg_cache_source *
 }
 
 bool kj_g2d_obj_cache_matches(const kj_g2d_layer_cache *lc, const kj_g2d_obj_cache_source *src) {
-    return lc->valid && memcmp(lc->key, src->key, 16) == 0 &&
-           memcmp(lc->oam, src->oam, 0x400) == 0 &&
+    return lc->valid && kj_bytes_same(lc->key, src->key, 16) &&
+           kj_bytes_same(lc->oam, src->oam, 0x400) &&
            (src->wide_dx == NULL ||
-            memcmp(lc->oam_wide_dx, src->wide_dx + src->wide_dx_off, 128) == 0) &&
-           memcmp(lc->pal, src->pal, 512) == 0 && lc->ext_src == src->ext &&
-           (src->ext == NULL || memcmp(lc->ext, src->ext, 0x2000) == 0) &&
+            kj_bytes_same(lc->oam_wide_dx, src->wide_dx + src->wide_dx_off, 128)) &&
+           kj_bytes_same(lc->pal, src->pal, 512) && lc->ext_src == src->ext &&
+           (src->ext == NULL || kj_bytes_same(lc->ext, src->ext, 0x2000)) &&
            kj_g2d_chars_same(lc, src->vram);
 }
 

@@ -21,6 +21,7 @@
  */
 
 #include "../diagnostics/perf.h"
+#include "kj_bytes.h"
 #include "kj_field_view.h"
 #include "kj_g3.h"
 #include "kj_g3_diag_internal.h"
@@ -3162,7 +3163,7 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     {
         dl_state *st = e->snap;
         const bool hit =
-            st != NULL && st->mask != 0 && memcmp(e->words, words, st->split * 4u) == 0;
+            st != NULL && st->mask != 0 && kj_bytes_same(e->words, words, st->split * 4u);
         if (hit) {
 #ifdef KJ_DL_VERIFY
             for (; k < e->nevents; ++k) {
@@ -3654,7 +3655,7 @@ static void dl_state_replay(dl_entry *e, const uint32_t *words, size_t count) {
     const u64 t = s_coarse_sample ? svcGetSystemTick() : 0;
 #endif
     dl_state *st = e->snap;
-    const bool hit = st != NULL && st->mask != 0 && memcmp(e->words, words, st->split * 4u) == 0;
+    const bool hit = st != NULL && st->mask != 0 && kj_bytes_same(e->words, words, st->split * 4u);
     uint32_t k = 0;
     if (hit) {
 #ifdef KJ_DL_VERIFY
@@ -3847,7 +3848,7 @@ static void dl_compile_commands(dl_entry *e) {
 }
 
 static void dl_decode_never(const dl_entry *e, const uint32_t *words, size_t count) {
-    if (!e->command_plan || memcmp(e->words, words, count * 4u) != 0) {
+    if (!e->command_plan || !kj_bytes_same(e->words, words, count * 4u)) {
         decode_words(words, count);
         return;
     }
@@ -3981,7 +3982,7 @@ static bool compile_vertex_plan(dl_entry *e) {
 }
 
 static void vertex_plan(dl_entry *e, const uint32_t *words, size_t count) {
-    bool changed = memcmp(e->words, words, count * 4u) != 0;
+    bool changed = !kj_bytes_same(e->words, words, count * 4u);
     if (changed) {
         memcpy(e->words, words, count * 4u);
         dl_drop_recording(e);
@@ -4182,7 +4183,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             e->key_misses = 1;
         }
 #endif
-        const bool words_same = memcmp(e->words, words, count * 4u) == 0;
+        const bool words_same = kj_bytes_same(e->words, words, count * 4u);
 #ifndef HGSS_PROFILE_OFF
         /* A large list whose bytes did not change but whose key missed is
          * geometry being rebuilt for a state dependency, not new content.
@@ -4282,7 +4283,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     dl_make_key(&key, lit, texgen, reads);
 #ifndef HGSS_PROFILE_OFF
     if (e->recorded && !verify && lit && s_dl_key_logs < 32u &&
-        memcmp(e->words, words, count * 4u) == 0) {
+        kj_bytes_same(e->words, words, count * 4u)) {
         const uint32_t *a = (const uint32_t *)&key, *b = (const uint32_t *)&e->key;
         const unsigned words = (unsigned)(key_bytes / 4u);
         unsigned first = 0;
