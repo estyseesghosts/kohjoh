@@ -133,6 +133,12 @@ layer vendored from hgss-3ds. The work so far, in order:
 - **Azahar cannot see code size.** Force-inlining the vertex fast path made
   the decode loop 14.6 KiB against a 16 KiB I-cache (CPI hits 5.6 past
   32 KiB). Check hot-function sizes with `nm -S`.
+- **Code moves when you edit it.** The linker packs functions in file order,
+  so adding one shifts everything after it onto other cache sets. In the L1
+  model, two changes that cut data misses each raised instruction misses by
+  1-3k a picture in functions they never touched. Compare builds only with the
+  hot functions placed on purpose
+  ([Hot code order](testing.md#hot-code-order)).
 - **Bump arenas that flush.** Re-recording into fresh space filled the arena
   and flushed it twice per 600 frames (29.6 ms spikes). Reuse an entry's
   storage when it re-records.
@@ -242,6 +248,7 @@ layer vendored from hgss-3ds. The work so far, in order:
 5. Every cache needs an exact validity check and a verify mode.
 6. After any build-system change, rerun intro, Goldenrod (with save) and input.
 7. After touching a hot loop, check its size with `nm -S` (16 KiB I-cache).
+   After large changes to hot code, renew `tools/game/hot_order.ld`.
 8. One Azahar harness at a time.
 9. After touching the sound mixer, run `tests/native/sound_arm.py`
    (bit-exact against `HEAD`) and `tests/native/check_hotpaths.py` before

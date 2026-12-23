@@ -136,7 +136,7 @@ def main():
                   ["src"], link_extra=["-lm"])
     build_and_run_perf()
 
-    for script in ("test_textures.py", "test_wideart.py", "test_blend_order.py",
+    for script in ("test_textures.py", "test_hot_order.py", "test_wideart.py", "test_blend_order.py",
                    "test_wrapped_map.py", "test_g2d_retained.py", "test_transparent_tiles.py",
                    "test_g3_diag.py",
                    "test_g3_lifecycle.py", "test_sound_gain.py", "test_renderer_diag.py",

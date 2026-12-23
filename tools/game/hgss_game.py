@@ -1222,6 +1222,9 @@ def _tool_path(p) -> str:
     return q
 
 
+HOT_ORDER = Path(__file__).resolve().parent / "hot_order.ld"
+
+
 def link_command(cc: str, target: str, app_objects: list[Path],
                  game_objects: list[Path], stub_objects: list[Path],
                  overlay_table: Path, overlay_ids: Path,
@@ -1259,7 +1262,11 @@ def link_command(cc: str, target: str, app_objects: list[Path],
                  f"-L{pro / 'portlibs' / '3ds' / 'lib'}",
                  "-Wl,--undefined=kj_game_main", "-Wl,--undefined=NitroMain",
                  # the DS side is 4-byte enums by design; no enum crosses the bridge
-                 "-Wl,--no-enum-size-warning"]
+                 "-Wl,--no-enum-size-warning",
+                 # Which hot functions share instruction cache sets
+                 # (tools/layout/hot_order.py, which reads the map).
+                 f"-Wl,--section-ordering-file={HOT_ORDER}",
+                 f"-Wl,-Map={binary.with_suffix('.map')}"]
         extra = ["-lcitro3d", "-lctru", "-lm"]
     cmd = [cc, *flags, "-Wl,--gc-sections",
            "-Wl,--wrap=ErrorHandling_AssertFail", f"@{rsp_path}",

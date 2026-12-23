@@ -298,3 +298,33 @@ own process in `finally`. A distinct executable name protects this instance
 from older harnesses that still kill all processes named `azahar`. Avoid
 concurrent host timing comparisons: emulator correctness tests can run in
 parallel, but their contention invalidates performance comparisons.
+
+## Hot code order
+
+`tools/game/hot_order.ld` lists the functions a picture runs in the order the
+3DS link places them. Nothing else about the program changes. The Old 3DS has
+a 16 KiB, 4-way instruction cache and no L2, and a miss costs about 36 cycles
+(Coffeepot `ctr/engineering/cpu-optimization.md`), so which functions share
+cache sets matters. A way is 4 KiB, the size of a page, so the order the
+linker chooses is the order the console's cache sees.
+
+An outdated order is safe: missing names are ignored and changed sizes only
+lose part of the gain. To renew it:
+
+1.  Build, and record pictures of that build with the L1 observer described in
+    Lotus's `docs/52-arm11-l1-cache-observer.md`. A trace is little-endian
+    32-bit pairs: the address and instruction count of each straight run.
+2.  Search, with other pictures held back to check the result:
+
+    ```shell
+    python3 tools/layout/hot_order.py search \
+      --map build/kj/pokeheartgold-3ds.map \
+      --train field.trace menu.trace battle.trace \
+      --check field2.trace menu2.trace battle2.trace \
+      --output tools/game/hot_order.ld
+    ```
+
+3.  Build again and compare. The model finds and ranks; only a console run
+    shows the time saved.
+
+The link needs GNU ld 2.43 or newer for `--section-ordering-file`.
