@@ -48,32 +48,28 @@ extern void OS_Halt(void);
 /* 0u minus (u32)sin, as patch 0101 does for HGSS's own functions).     */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) void MTX_Identity22(MtxFx22 *pDst)
-{
+__attribute__((weak)) void MTX_Identity22(MtxFx22 *pDst) {
     pDst->_00 = FX32_ONE;
     pDst->_01 = 0;
     pDst->_10 = 0;
     pDst->_11 = FX32_ONE;
 }
 
-__attribute__((weak)) void MTX_Scale22(MtxFx22 *pDst, fx32 x, fx32 y)
-{
+__attribute__((weak)) void MTX_Scale22(MtxFx22 *pDst, fx32 x, fx32 y) {
     pDst->_00 = x;
     pDst->_01 = 0;
     pDst->_10 = 0;
     pDst->_11 = y;
 }
 
-__attribute__((weak)) void MTX_Rot22(MtxFx22 *pDst, fx32 sinVal, fx32 cosVal)
-{
+__attribute__((weak)) void MTX_Rot22(MtxFx22 *pDst, fx32 sinVal, fx32 cosVal) {
     pDst->_00 = cosVal;
     pDst->_01 = sinVal;
     pDst->_10 = (fx32)(0u - (u32)sinVal);
     pDst->_11 = cosVal;
 }
 
-__attribute__((weak)) void MTX_Transpose22(const MtxFx22 *pSrc, MtxFx22 *pDst)
-{
+__attribute__((weak)) void MTX_Transpose22(const MtxFx22 *pSrc, MtxFx22 *pDst) {
     fx32 a00 = pSrc->_00;
     fx32 a01 = pSrc->_01;
     fx32 a10 = pSrc->_10;
@@ -85,8 +81,7 @@ __attribute__((weak)) void MTX_Transpose22(const MtxFx22 *pSrc, MtxFx22 *pDst)
     pDst->_11 = a11;
 }
 
-__attribute__((weak)) void MTX_Copy33To43(const MtxFx33 *pSrc, MtxFx43 *pDst)
-{
+__attribute__((weak)) void MTX_Copy33To43(const MtxFx33 *pSrc, MtxFx43 *pDst) {
     pDst->_00 = pSrc->_00;
     pDst->_01 = pSrc->_01;
     pDst->_02 = pSrc->_02;
@@ -101,8 +96,7 @@ __attribute__((weak)) void MTX_Copy33To43(const MtxFx33 *pSrc, MtxFx43 *pDst)
     pDst->_32 = 0;
 }
 
-__attribute__((weak)) void MTX_Copy33To44(const MtxFx33 *pSrc, MtxFx44 *pDst)
-{
+__attribute__((weak)) void MTX_Copy33To44(const MtxFx33 *pSrc, MtxFx44 *pDst) {
     pDst->_00 = pSrc->_00;
     pDst->_01 = pSrc->_01;
     pDst->_02 = pSrc->_02;
@@ -121,8 +115,7 @@ __attribute__((weak)) void MTX_Copy33To44(const MtxFx33 *pSrc, MtxFx44 *pDst)
     pDst->_33 = FX32_ONE;
 }
 
-__attribute__((weak)) void MTX_Transpose33(const MtxFx33 *pSrc, MtxFx33 *pDst)
-{
+__attribute__((weak)) void MTX_Transpose33(const MtxFx33 *pSrc, MtxFx33 *pDst) {
     MtxFx33 tmp;
 
     tmp._00 = pSrc->_00;
@@ -137,8 +130,7 @@ __attribute__((weak)) void MTX_Transpose33(const MtxFx33 *pSrc, MtxFx33 *pDst)
     *pDst = tmp;
 }
 
-__attribute__((weak)) void MTX_Scale33(MtxFx33 *pDst, fx32 x, fx32 y, fx32 z)
-{
+__attribute__((weak)) void MTX_Scale33(MtxFx33 *pDst, fx32 x, fx32 y, fx32 z) {
     pDst->_00 = x;
     pDst->_01 = 0;
     pDst->_02 = 0;
@@ -151,8 +143,8 @@ __attribute__((weak)) void MTX_Scale33(MtxFx33 *pDst, fx32 x, fx32 y, fx32 z)
 }
 
 /* ntrtwl's MTX_RotAxis33 verbatim (asserts empty under SDK_FINALROM). */
-__attribute__((weak)) void MTX_RotAxis33(MtxFx33 *pDst, const VecFx32 *vec, fx32 sinVal, fx32 cosVal)
-{
+__attribute__((weak)) void MTX_RotAxis33(MtxFx33 *pDst, const VecFx32 *vec, fx32 sinVal,
+                                         fx32 cosVal) {
     fx64 t, ss, cc, xx, yy, zz;
     fx32 t01;
     fx32 s2;
@@ -189,8 +181,7 @@ __attribute__((weak)) void MTX_RotAxis33(MtxFx33 *pDst, const VecFx32 *vec, fx32
     pDst->_21 = t01 - s2;
 }
 
-__attribute__((weak)) void MTX_Transpose43(const MtxFx43 *pSrc, MtxFx43 *pDst)
-{
+__attribute__((weak)) void MTX_Transpose43(const MtxFx43 *pSrc, MtxFx43 *pDst) {
     MtxFx43 tmp;
 
     tmp._00 = pSrc->_00;
@@ -208,8 +199,7 @@ __attribute__((weak)) void MTX_Transpose43(const MtxFx43 *pSrc, MtxFx43 *pDst)
     *pDst = tmp;
 }
 
-__attribute__((weak)) void MTX_RotZ43(MtxFx43 *pDst, fx32 sinVal, fx32 cosVal)
-{
+__attribute__((weak)) void MTX_RotZ43(MtxFx43 *pDst, fx32 sinVal, fx32 cosVal) {
     pDst->_00 = cosVal;
     pDst->_01 = sinVal;
     pDst->_02 = 0;
@@ -227,8 +217,7 @@ __attribute__((weak)) void MTX_RotZ43(MtxFx43 *pDst, fx32 sinVal, fx32 cosVal)
 /* The 4x4 underscore bodies have no HGSS source at all (only the inline
  * wrappers in fx_mtx44.h); ntrtwl libraries/fx/src/fx_mtx44.c stores the
  * same values. */
-__attribute__((weak)) void MTX_Scale44_(MtxFx44 *pDst, fx32 x, fx32 y, fx32 z)
-{
+__attribute__((weak)) void MTX_Scale44_(MtxFx44 *pDst, fx32 x, fx32 y, fx32 z) {
     pDst->_00 = x;
     pDst->_01 = 0;
     pDst->_02 = 0;
@@ -247,8 +236,7 @@ __attribute__((weak)) void MTX_Scale44_(MtxFx44 *pDst, fx32 x, fx32 y, fx32 z)
     pDst->_33 = FX32_ONE;
 }
 
-__attribute__((weak)) void MTX_Transpose44_(const MtxFx44 *pSrc, MtxFx44 *pDst)
-{
+__attribute__((weak)) void MTX_Transpose44_(const MtxFx44 *pSrc, MtxFx44 *pDst) {
     MtxFx44 tmp;
     int i, j;
 
@@ -260,8 +248,7 @@ __attribute__((weak)) void MTX_Transpose44_(const MtxFx44 *pSrc, MtxFx44 *pDst)
     *pDst = tmp;
 }
 
-__attribute__((weak)) void MTX_Copy44To33_(const MtxFx44 *pSrc, MtxFx33 *pDst)
-{
+__attribute__((weak)) void MTX_Copy44To33_(const MtxFx44 *pSrc, MtxFx33 *pDst) {
     pDst->_00 = pSrc->_00;
     pDst->_01 = pSrc->_01;
     pDst->_02 = pSrc->_02;
@@ -277,8 +264,7 @@ __attribute__((weak)) void MTX_Copy44To33_(const MtxFx44 *pSrc, MtxFx33 *pDst)
 /* MATH: ntrtwl libraries/math/src/math.c (portable C fallback).        */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) u32 MATH_CountLeadingZerosFunc(u32 x)
-{
+__attribute__((weak)) u32 MATH_CountLeadingZerosFunc(u32 x) {
     u32 y;
     u32 n = 32;
 
@@ -312,8 +298,7 @@ __attribute__((weak)) u32 MATH_CountLeadingZerosFunc(u32 x)
     return n;
 }
 
-__attribute__((weak)) u32 MATH_CountLeadingZerosInline(u32 x)
-{
+__attribute__((weak)) u32 MATH_CountLeadingZerosInline(u32 x) {
     return MATH_CountLeadingZerosFunc(x);
 }
 
@@ -322,8 +307,7 @@ __attribute__((weak)) u32 MATH_CountLeadingZerosInline(u32 x)
 /* with the control words ntrtwl's MI_CNT macros produce.               */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) void MI_DmaFill16(u32 dmaNo, void *dest, u16 data, u32 size)
-{
+__attribute__((weak)) void MI_DmaFill16(u32 dmaNo, void *dest, u16 data, u32 size) {
     vu32 *dmaCntp;
 
     if (!size) {
@@ -332,17 +316,17 @@ __attribute__((weak)) void MI_DmaFill16(u32 dmaNo, void *dest, u16 data, u32 siz
 
     MIi_WAIT_BEFOREDMA(dmaCntp, dmaNo);
 
-    MIi_DmaSetParams_wait_src32(dmaNo, data, (u32)dest,
-                                (MI_DMA_ENABLE | MI_DMA_16BIT_BUS | MI_DMA_SRC_FIX |
-                                 MI_DMA_DEST_INC | ((size) / 2)));
+    MIi_DmaSetParams_wait_src32(
+        dmaNo, data, (u32)dest,
+        (MI_DMA_ENABLE | MI_DMA_16BIT_BUS | MI_DMA_SRC_FIX | MI_DMA_DEST_INC | ((size) / 2)));
 
     do {
-        while (*dmaCntp & REG_MI_DMA0CNT_E_MASK) {}
+        while (*dmaCntp & REG_MI_DMA0CNT_E_MASK) {
+        }
     } while (0);
 }
 
-__attribute__((weak)) void MI_DmaSend32(u32 dmaNo, const void *src, volatile void *dest, u32 size)
-{
+__attribute__((weak)) void MI_DmaSend32(u32 dmaNo, const void *src, volatile void *dest, u32 size) {
     vu32 *dmaCntp;
 
     MIi_CheckDma0SourceAddress(dmaNo, (u32)src, size, MI_DMA_SRC_INC);
@@ -353,25 +337,24 @@ __attribute__((weak)) void MI_DmaSend32(u32 dmaNo, const void *src, volatile voi
 
     MIi_WAIT_BEFOREDMA(dmaCntp, dmaNo);
 
-    MIi_DmaSetParams_wait(dmaNo, (u32)src, (u32)dest,
-                          (MI_DMA_ENABLE | MI_DMA_32BIT_BUS | MI_DMA_SRC_INC |
-                           MI_DMA_DEST_FIX | ((size) / 4)));
+    MIi_DmaSetParams_wait(
+        dmaNo, (u32)src, (u32)dest,
+        (MI_DMA_ENABLE | MI_DMA_32BIT_BUS | MI_DMA_SRC_INC | MI_DMA_DEST_FIX | ((size) / 4)));
 
     do {
-        while (*dmaCntp & REG_MI_DMA0CNT_E_MASK) {}
+        while (*dmaCntp & REG_MI_DMA0CNT_E_MASK) {
+        }
     } while (0);
 }
 
-__attribute__((weak)) BOOL MI_IsDmaBusy(u32 dmaNo)
-{
+__attribute__((weak)) BOOL MI_IsDmaBusy(u32 dmaNo) {
     vu32 *dmaCntp = &((vu32 *)REG_DMA0SAD_ADDR)[dmaNo * 3 + 2];
 
     return (BOOL)((*dmaCntp & REG_MI_DMA0CNT_E_MASK) != 0);
 }
 
 __attribute__((weak)) void MI_VBlankDmaCopy32Async(u32 dmaNo, const void *src, void *dest, u32 size,
-                                                   MIDmaCallback callback, void *arg)
-{
+                                                   MIDmaCallback callback, void *arg) {
     MIi_CheckAnotherAutoDMA(dmaNo, MI_DMA_TIMING_V_BLANK);
     MIi_CheckDma0SourceAddress(dmaNo, (u32)src, size, MI_DMA_SRC_INC);
 
@@ -398,8 +381,7 @@ __attribute__((weak)) void MI_VBlankDmaCopy32Async(u32 dmaNo, const void *src, v
 /* one frame through NitroPort_Halt.                                    */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) void OS_WaitInterrupt(BOOL clear, OSIrqMask irqFlags)
-{
+__attribute__((weak)) void OS_WaitInterrupt(BOOL clear, OSIrqMask irqFlags) {
     OSIntrMode cpsrIrq = OS_DisableInterrupts();
     BOOL ime = OS_EnableIrq();
 
@@ -424,8 +406,7 @@ __attribute__((weak)) void OS_WaitInterrupt(BOOL clear, OSIrqMask irqFlags)
 /* battery reads high, as the test expects.                             */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) u32 PM_GetBattery(PMBattery *batteryBuf)
-{
+__attribute__((weak)) u32 PM_GetBattery(PMBattery *batteryBuf) {
     u16 reg;
     u32 result = PMi_ReadRegister(REG_PMIC_STAT_ADDR, &reg);
 
@@ -441,8 +422,7 @@ __attribute__((weak)) u32 PM_GetBattery(PMBattery *batteryBuf)
 /* TP_COMMAND_SAMPLING/AUTO_START/AUTO_STOP are 0/1/2 there.            */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) u32 TP_RequestCalibratedSampling(TPData *result)
-{
+__attribute__((weak)) u32 TP_RequestCalibratedSampling(TPData *result) {
     TPData raw;
     u32 error = TP_RequestRawSampling(&raw);
 
@@ -454,22 +434,19 @@ __attribute__((weak)) u32 TP_RequestCalibratedSampling(TPData *result)
 }
 
 __attribute__((weak)) u32 TP_RequestAutoSamplingStart(u16 vcount, u16 frequency, TPData *buffer,
-                                                      u16 count)
-{
+                                                      u16 count) {
     TP_RequestAutoSamplingStartAsync(vcount, frequency, buffer, count);
     TP_WaitBusy(1u << 1);
     return TP_CheckBusy(1u << 1);
 }
 
-__attribute__((weak)) u32 TP_RequestAutoSamplingStop(void)
-{
+__attribute__((weak)) u32 TP_RequestAutoSamplingStop(void) {
     TP_RequestAutoSamplingStopAsync();
     TP_WaitBusy(1u << 2);
     return TP_CheckBusy(1u << 2);
 }
 
-__attribute__((weak)) void TP_GetLatestCalibratedPointInAuto(TPData *result)
-{
+__attribute__((weak)) void TP_GetLatestCalibratedPointInAuto(TPData *result) {
     TPData raw;
 
     TP_GetLatestRawPointInAuto(&raw);
@@ -482,15 +459,13 @@ __attribute__((weak)) void TP_GetLatestCalibratedPointInAuto(TPData *result)
 /* HGSS's snd_interface.c left commented out.                           */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) u32 CARD_GetBackupTotalSize(void)
-{
+__attribute__((weak)) u32 CARD_GetBackupTotalSize(void) {
     extern CARDiCommon cardi_common;
 
     return cardi_common.cmd->spec.total_size;
 }
 
-__attribute__((weak)) u32 CARD_GetBackupPageSize(void)
-{
+__attribute__((weak)) u32 CARD_GetBackupPageSize(void) {
     extern CARDiCommon cardi_common;
     u32 page = cardi_common.cmd->spec.page_size;
 
@@ -504,12 +479,11 @@ __attribute__((weak)) u32 CARD_GetBackupPageSize(void)
 }
 
 __attribute__((weak)) void SND_StartSeq(s32 player, const void *seqBasePtr, u32 seqOffset,
-                                       struct SNDBankData *bankData)
-{
+                                        struct SNDBankData *bankData) {
     extern void PushCommand_impl(s32 id, u32 par1, u32 par2, u32 par3, u32 par4);
 
-    PushCommand_impl(0x00 /* SND_CMD_START_SEQ, flat SND_command.h */, (u32)player,
-                     (u32)seqBasePtr, seqOffset, (u32)bankData);
+    PushCommand_impl(0x00 /* SND_CMD_START_SEQ, flat SND_command.h */, (u32)player, (u32)seqBasePtr,
+                     seqOffset, (u32)bankData);
 }
 
 /* ------------------------------------------------------------------ */
@@ -521,10 +495,9 @@ __attribute__((weak)) void SND_StartSeq(s32 player, const void *seqBasePtr, u32 
 /* ------------------------------------------------------------------ */
 
 __attribute__((weak, noreturn)) void __msl_assertion_failed(const char *expr, const char *file,
-                                                            const char *func, int line)
-{
-    fprintf(stderr, "Assertion (%s) failed in \"%s\", function \"%s\", line %d\n",
-            expr, file, func, line);
+                                                            const char *func, int line) {
+    fprintf(stderr, "Assertion (%s) failed in \"%s\", function \"%s\", line %d\n", expr, file, func,
+            line);
     abort();
 }
 
@@ -533,15 +506,13 @@ __attribute__((weak, noreturn)) void __msl_assertion_failed(const char *expr, co
 /* HGSS's STD_TVSNPrintf (ntrtwl's is a real function too).             */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) void FS_End(void)
-{
+__attribute__((weak)) void FS_End(void) {
     extern BOOL is_init;
 
     is_init = FALSE;
 }
 
-__attribute__((weak)) int STD_TSNPrintf(char *dst, size_t len, const char *fmt, ...)
-{
+__attribute__((weak)) int STD_TSNPrintf(char *dst, size_t len, const char *fmt, ...) {
     va_list vlist;
     int result;
 
@@ -559,8 +530,7 @@ __attribute__((weak)) int STD_TSNPrintf(char *dst, size_t len, const char *fmt, 
 /* dropped (empty under SDK_FINALROM).                                  */
 /* ------------------------------------------------------------------ */
 
-__attribute__((weak)) u32 MI_CompressRL(const u8 *srcp, u32 size, u8 *dstp)
-{
+__attribute__((weak)) u32 MI_CompressRL(const u8 *srcp, u32 size, u8 *dstp) {
     u32 RLDstCount;
     u32 RLSrcCount;
     u8 RLCompFlag;
@@ -673,15 +643,14 @@ typedef struct {
 } HgssHuffWork;
 
 static HgssHuffData *sHgssHuffTable;
-static const HgssHuffData sHgssHuffTableInitData = { 0, 0, 0, {-1, -1}, 0, 0, 0, 0, 0 };
+static const HgssHuffData sHgssHuffTableInitData = {0, 0, 0, {-1, -1}, 0, 0, 0, 0, 0};
 static u8 sHgssHuffTreeTop;
 static u8 *sHgssHuffTree;
 static HgssHuffTreeCtrlData *sHgssHuffTreeCtrl;
-static const HgssHuffTreeCtrlData sHgssHuffTreeCtrlInitData = { 1, 1, 0, 0 };
+static const HgssHuffTreeCtrlData sHgssHuffTreeCtrlInitData = {1, 1, 0, 0};
 static u16 sHgssHuffDataNum;
 
-static void HgssHuffUpdateParentDepth(u16 leftNo, u16 rightNo)
-{
+static void HgssHuffUpdateParentDepth(u16 leftNo, u16 rightNo) {
     sHgssHuffTable[leftNo].PaDepth++;
     sHgssHuffTable[rightNo].PaDepth++;
 
@@ -696,8 +665,7 @@ static void HgssHuffUpdateParentDepth(u16 leftNo, u16 rightNo)
     }
 }
 
-static void HgssHuffMakeCode(u16 nodeNo, u32 paHuffCode)
-{
+static void HgssHuffMakeCode(u16 nodeNo, u32 paHuffCode) {
     sHgssHuffTable[nodeNo].HuffCode = (paHuffCode << 1) | sHgssHuffTable[nodeNo].Bit;
 
     if (sHgssHuffTable[nodeNo].LeafDepth != 0) {
@@ -706,8 +674,7 @@ static void HgssHuffMakeCode(u16 nodeNo, u32 paHuffCode)
     }
 }
 
-static u8 HgssHuffCountHWord(u16 nodeNo)
-{
+static u8 HgssHuffCountHWord(u16 nodeNo) {
     u8 leftHWord, rightHWord;
 
     switch (sHgssHuffTable[nodeNo].LeafDepth) {
@@ -726,8 +693,7 @@ static u8 HgssHuffCountHWord(u16 nodeNo)
     return (u8)(leftHWord + rightHWord + 1);
 }
 
-static u8 HgssHuffRemainingNodeCanSetOffset(u8 costHWord)
-{
+static u8 HgssHuffRemainingNodeCanSetOffset(u8 costHWord) {
     u8 i;
     s16 capacity;
 
@@ -754,8 +720,7 @@ static u8 HgssHuffRemainingNodeCanSetOffset(u8 costHWord)
     return 1;
 }
 
-static void HgssHuffSetOneNodeOffset(u16 huffTreeNo, u8 rightNodeFlag)
-{
+static void HgssHuffSetOneNodeOffset(u16 huffTreeNo, u8 rightNodeFlag) {
     u16 nodeNo;
     u8 offsetData = 0;
 
@@ -791,8 +756,7 @@ static void HgssHuffSetOneNodeOffset(u16 huffTreeNo, u8 rightNodeFlag)
     sHgssHuffTreeTop++;
 }
 
-static void HgssHuffMakeSubsetHuffTree(u16 huffTreeNo, u8 rightNodeFlag)
-{
+static void HgssHuffMakeSubsetHuffTree(u16 huffTreeNo, u8 rightNodeFlag) {
     u8 i;
 
     i = sHgssHuffTreeTop;
@@ -819,8 +783,7 @@ static void HgssHuffMakeSubsetHuffTree(u16 huffTreeNo, u8 rightNodeFlag)
     }
 }
 
-static void HgssHuffMakeHuffTree(u16 rootNo)
-{
+static void HgssHuffMakeHuffTree(u16 rootNo) {
     s16 i;
     u16 tmp;
     s16 costHWord, tmpCostHWord;
@@ -882,8 +845,7 @@ static void HgssHuffMakeHuffTree(u16 rootNo)
                     costMaxRightFlag = 0;
                 }
             }
-leftCostEvaluationEnd: {
-            }
+        leftCostEvaluationEnd: {}
 
             if (sHgssHuffTreeCtrl[i].rightOffsetNeed) {
                 tmpCostHWord = (s16)sHgssHuffTable[sHgssHuffTreeCtrl[i].rightNodeNo].HWord;
@@ -904,8 +866,7 @@ leftCostEvaluationEnd: {
                     costMaxRightFlag = 1;
                 }
             }
-rightCostEvaluationEnd: {
-            }
+        rightCostEvaluationEnd: {}
         }
 
         if (costMaxKey >= 0) {
@@ -933,14 +894,12 @@ rightCostEvaluationEnd: {
             }
         }
         return;
-nextTreeMaking: {
-        }
+    nextTreeMaking: {}
     }
 }
 
 __attribute__((weak)) u32 MI_CompressHuffman(const u8 *srcp, u32 size, u8 *dstp, u8 huffBitSize,
-                                            u8 *work)
-{
+                                             u8 *work) {
     u32 HuffDstCount;
     u8 tmp;
     u16 tableTop;
@@ -986,8 +945,8 @@ __attribute__((weak)) u32 MI_CompressHuffman(const u8 *srcp, u32 size, u8 *dstp,
         }
 
         for (i = (u16)leftNo; i < tableTop; i++) {
-            if ((sHgssHuffTable[i].Freq != 0) &&
-                (sHgssHuffTable[i].PaNo == 0) && (sHgssHuffTable[i].Freq < sHgssHuffTable[leftNo].Freq)) {
+            if ((sHgssHuffTable[i].Freq != 0) && (sHgssHuffTable[i].PaNo == 0) &&
+                (sHgssHuffTable[i].Freq < sHgssHuffTable[leftNo].Freq)) {
                 leftNo = i;
             }
         }
@@ -1000,8 +959,7 @@ __attribute__((weak)) u32 MI_CompressHuffman(const u8 *srcp, u32 size, u8 *dstp,
         }
 
         for (i = (u16)rightNo; i < tableTop; i++) {
-            if ((sHgssHuffTable[i].Freq != 0) &&
-                (sHgssHuffTable[i].PaNo == 0) &&
+            if ((sHgssHuffTable[i].Freq != 0) && (sHgssHuffTable[i].PaNo == 0) &&
                 (sHgssHuffTable[i].Freq < sHgssHuffTable[rightNo].Freq) && (i != leftNo)) {
                 rightNo = i;
             }
@@ -1092,7 +1050,8 @@ __attribute__((weak)) u32 MI_CompressHuffman(const u8 *srcp, u32 size, u8 *dstp,
                     srcTmp = (u8)(val & 0x0F);
                 }
 
-                bitStream = (bitStream << sHgssHuffTable[srcTmp].PaDepth) | sHgssHuffTable[srcTmp].HuffCode;
+                bitStream =
+                    (bitStream << sHgssHuffTable[srcTmp].PaDepth) | sHgssHuffTable[srcTmp].HuffCode;
                 streamLength += sHgssHuffTable[srcTmp].PaDepth;
 
                 if (HuffDstCount + (streamLength / 8) >= size) {
