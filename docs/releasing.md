@@ -13,7 +13,7 @@ There is **no single version constant**. The version is:
    [`tools/forwarder/Makefile`](../tools/forwarder/Makefile). Keep `micro`
    equal to the tag's patch number. This is the only version field in the
    tree. The `.3dsx` files carry no version, only a commit id in the SMDH
-   title (see `smdh_names` in `tools/game/hgss_game.py`).
+   title (see `smdh_names` in `tools/game/hgss_package.py`).
 
 So "bump the version" = edit that one Makefile line, commit, then tag. Edit it
 without changing line endings (the file has mixed CRLF/LF; `sed -i` rewrote a

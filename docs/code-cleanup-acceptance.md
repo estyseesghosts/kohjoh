@@ -18,7 +18,7 @@ The strict policy is `-Wall -Wextra -Wshadow -Wundef -Wstrict-prototypes
 `src/app`, `graphics`, `audio`, `storage`, `content` and `diagnostics`.
 `src/runtime` uses the same set minus the C-prototype rules and
 `-Wignored-qualifiers` (a NitroSDK-header exception documented next to the
-flag list in `tools/game/hgss_game.py`).
+flag list in `tools/game/hgss_target.py`).
 
 ## Native regression suite
 

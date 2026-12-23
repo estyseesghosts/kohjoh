@@ -215,7 +215,7 @@ Azahar ticks per channel-sample (6.6% of the core in Goldenrod;
 
 Audit first: every `HGSS_GX3D_*` flag (`hotloop`, `indexed`, `listcache`,
 `statededup`, `fusehash`, `lazyinsert`, `bg3slot`) is vestigial — wired in
-`tools/game/hgss_game.py` build-info and `engine/src/compat/nitro/Makefile`, with
+`tools/game/hgss_buildinfo.py` build-info and `engine/src/compat/nitro/Makefile`, with
 no code consumers anywhere in `src/`. The merged perf branches left the
 switches behind, not the experiments.
 

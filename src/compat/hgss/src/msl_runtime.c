@@ -28,8 +28,8 @@
  * allowed to assume a float object holds a valid float, and type-punning
  * through a pointer is undefined behaviour (and can miscompile at -O2).
  *
- * This object is linked into the program only (tools/game/hgss_game.py
- * app_sources), not into libnitro.a: these are game-runtime helpers, not SDK
+ * This object is linked into the program only (app_sources in
+ * tools/game/hgss_sources.py), not into libnitro.a: these are game-runtime helpers, not SDK
  * code.
  */
 

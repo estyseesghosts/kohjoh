@@ -6,13 +6,10 @@ Usage (inside the dev container, after tools/game/bootstrap.py):
   hgss_nitro.py make --target host32 --out /work/out/p1 lib [-k -j8]
                                      run `make -C 3ds_port/nitro` with the overrides
   hgss_nitro.py make --target host32 --out /work/out/p1 test
-                                     run `test` across pak, nitro and nitrosystem (see --subproject)
-  hgss_nitro.py make --target host32 --out /work/out/p1 test --subproject nitro
+                                     run `test` for pak and nitrosystem (see --subproject)
+  hgss_nitro.py make --target host32 --out /work/out/p1 test --subproject pak
                                      run `test` for one subproject only
   hgss_nitro.py list                 print the HGSS source lists that are compiled, and the excluded files
-  hgss_nitro.py sdat-render --out /work/audio-probe/build
-                                     build tests/sdat_render (the offline sequence renderer, host32) and
-                                     its two archives: libnitro.a, libnitrosystem.a, then the renderers
 
 How it works (docs/port-wiring.md): the vendored nitro Makefile compiles `$(SDK)/libraries/<x>.c`
 for each entry of SDK_SRCS. `build/hgss-sdk/libraries/hgss` is a symlink to
@@ -351,8 +348,8 @@ def profile_defines():
     PICA200-INSTRUMENTATION.md §B): the 2D tick reads and the geometry
     diagnostics disappear. The vendored Makefiles take their defines from
     common.mk, so the switch travels with the include flags (which the
-    Makefiles append after PORT_CFLAGS); tools/game/hgss_game.py adds the same
-    define to the app objects. Both builds otherwise share every flag.
+    Makefiles append after PORT_CFLAGS); tools/game/hgss_target.py adds the
+    same define to the app objects. Both builds otherwise share every flag.
     """
     return [] if os.environ.get("HGSS_PROFILE") == "on" else [PROFILE_OFF_DEFINE]
 
@@ -535,30 +532,6 @@ def run_make(subdir, target, variables, goals):
     return subprocess.call(cmd)
 
 
-def run_sdat_render(root, target, out):
-    """Build the offline sequence renderer (3ds_port/nitro/tests/sdat_render.c).
-
-    The renderer links the same two archives as the game's sound path: libnitro.a (HGSS's SDK,
-    its genuine ARM7 sound driver, port_snd.c) and libnitrosystem.a (HGSS's NitroSystem sound
-    archive and player), then compiles port_sound_chip.c itself with NITRO_SOUND_STATS for the
-    mixer diagnostics, plus a release-path binary with the archive's own mixer for timing.
-    Writes sdat_render and sdat_render_release into --out; nothing is written into the repository.
-    """
-    if out is None:
-        sys.exit("sdat-render needs --out (a private build directory)")
-    out = Path(out).resolve()
-    nitro_dir = REPO / "engine" / "src" / "compat" / "nitro"
-    rc = run_make(nitro_dir, target, nitro_overrides(root, target, str(out)), ["lib"])
-    if rc:
-        return rc
-    rc = run_make(REPO / "engine" / "src" / "compat" / "nitrosystem", target,
-                  nitrosystem_overrides(root, target, str(out)), ["lib"])
-    if rc:
-        return rc
-    variables = nitro_overrides(root, target, str(out)) + [f"SDAT_NNS_LIB={msys(out / 'libnitrosystem.a')}"]
-    return run_make(nitro_dir, target, variables, ["sdat_render", "sdat_render_release"])
-
-
 def run_nitrosystem_test(root, target, out):
     ov = nitrosystem_overrides(root, target, out)
     # The binary path doubled as a make goal must use the same OUT spelling the overrides pass
@@ -576,12 +549,12 @@ def run_nitrosystem_test(root, target, out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["shim", "make", "list", "sdat-render"])
+    ap.add_argument("cmd", choices=["shim", "make", "list"])
     ap.add_argument("--root", default=str(BUILD / "upstream"))
     ap.add_argument("--target", default="host32")
     ap.add_argument("--out", help="private output dir (absolute) so parallel builds do not share build/<target>")
     ap.add_argument("--subproject", choices=[*SUBPROJECTS, "all"], default=None,
-                    help="which vendored library to build (default: nitro, or all three for goal 'test')")
+                    help="which vendored library to build (default: nitro, or pak and nitrosystem for goal 'test')")
     a, extra = ap.parse_known_args(argv)
     a.args = [x for x in extra if x != "--"]
     root = Path(a.root).resolve()
@@ -597,12 +570,12 @@ def main(argv=None):
     if a.cmd == "shim":
         print("\n".join(nitro_overrides(root, a.target, a.out)))
         return 0
-    if a.cmd == "sdat-render":
-        return run_sdat_render(root, a.target, a.out)
     sub = a.subproject
     if sub is None:
         sub = "all" if a.args == ["test"] else "nitro"
     subs = list(SUBPROJECTS) if sub == "all" else [sub]
+    if sub == "all" and a.args == ["test"]:
+        subs.remove("nitro")  # Its tests are pndse's own host tests.
     out = a.out
     rc = 0
     for s in subs:
@@ -612,7 +585,7 @@ def main(argv=None):
             rc = run_make(REPO / "engine" / "src" / "compat" / "pak", a.target, variables, a.args or ["test"])
         elif s == "nitro":
             rc = run_make(REPO / "engine" / "src" / "compat" / "nitro", a.target,
-                          nitro_overrides(root, a.target, out), a.args or ["test"])
+                          nitro_overrides(root, a.target, out), a.args or ["lib"])
         elif s == "nitrosystem":
             if (a.args or ["test"]) == ["test"]:
                 rc = run_nitrosystem_test(root, a.target, out)

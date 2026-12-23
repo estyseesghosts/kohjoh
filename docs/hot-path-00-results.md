@@ -51,7 +51,7 @@ HGSS_PROFILE=on python3 tools/game/hgss_game.py --game heartgold --target 3ds \
 
 - The build-id stamp now reads `<sha>-prof-g3prof` (or
   `-dirty-prof-g3prof`) when `KJ_G3_PROFILE` is among the `--define`
-  values (`experiment_build_id` in `tools/game/hgss_game.py`); the
+  values (`experiment_build_id` in `tools/game/hgss_buildinfo.py`); the
   `.build-info.txt` sidecar lists the defines as well. Stage/copy the
   whole `build/kj-gold-g3prof/` output, not just the `.3dsx`.
 - Before interpreting a run: the `[app]` banner must contain
