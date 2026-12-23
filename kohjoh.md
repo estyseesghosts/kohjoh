@@ -34,7 +34,7 @@ At every stage, report **implemented / built / run / verified**, separately. A s
 
 - On a real 2011 O3DS at baseline clock and memory configuration, the game completes each ordinary gameplay frame before its next two-refresh deadline (roughly 33.4 ms). Target **≤25 ms active critical-path work** where practical, leaving headroom. CPU and GPU times can overlap: do not sum overlapping durations as if serial.
 - A qualifying 10-minute steady-state scene run shows **zero missed 30 FPS presentation deadlines after warm-up**, with separately reported p50, p95, p99, maximum, GPU busy, CPU work, CPU wait and service stalls. Repeat across the worst-case test corpus, then expand to long play sessions. Transitions and loading are accounted for separately; they must not corrupt simulation, audio or saves.
-- Original gameplay pace, scripts, battle rules, random behavior, audio sequencing and saves remain correct; only intentional graphics/layout remaster changes may differ.
+- Whenever cheats are off, original gameplay pace, scripts, battle rules, random behavior, audio sequencing and saves remain correct; only intentional graphics/layout remaster changes may differ.
 - Normal-frame graphics require **zero CPU pixel rasterization, zero full-frame CPU uploads and zero GPU-to-CPU picture readbacks**. Assert and count violations in debug; enforce absent symbols/backends in release builds.
 - Hardware memory peaks, command-buffer use and texture residency have defined ceilings. No normal-frame heap allocation, unbounded queue or silent object-drop behavior.
 
