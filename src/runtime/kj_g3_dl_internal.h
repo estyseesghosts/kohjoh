@@ -147,6 +147,8 @@ typedef struct dl_entry {
     uint32_t nidx;
     uint32_t cap_events, cap_blocks, cap_verts, cap_idx; /* storage kept across re-recordings */
     uint32_t last_frame;
+    uint32_t trust_epoch; /* see kj_g3_dl_trust.h; 0: compare in full */
+    uint32_t trust_probe; /* next word the spot check reads */
     dl_state *snap; /* pure state list: final state; mixed list: leading state run */
     /* Vertex list: end state captured at the end of a replay that already
      * executed the list wholly outside the view. Separate from snap so a

@@ -110,7 +110,8 @@ def main():
                   str(ROOT / "tests/native/field_view_stubs.c"),
                   str(ROOT / "src/runtime/kj_g3_matrix.c"),
                   str(ROOT / "src/runtime/kj_g3_arena.c"),
-                  str(ROOT / "src/runtime/kj_g3_dl_store.c")]
+                  str(ROOT / "src/runtime/kj_g3_dl_store.c"),
+                  str(ROOT / "src/runtime/kj_g3_dl_trust.c")]
         subprocess.run([*common, harness.as_posix(), "-o", exe.as_posix()], check=True)
         subprocess.run([exe.as_posix()], check=True)
 

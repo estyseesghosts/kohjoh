@@ -9,6 +9,7 @@
  */
 
 #include "kj_bridge.h"
+#include "kj_g3_dl_trust.h"
 
 #include <nitro.h>
 #include <nitro_port.h>
@@ -17,6 +18,13 @@
 
 extern const NitroPortOverlay gHeartgoldOverlays[]; /* gen/overlay_table.c */
 extern const u32 gHeartgoldOverlayCount;
+
+/* The program image: a .3dsx loads at 0x00100000 and its data and bss (about
+ * 25 MB in all) hold both the DS main memory (NitroPort_MainMem) and the
+ * game's static buffers, such as the field's map models. Heap and linear
+ * memory start far above it. */
+#define KJ_IMAGE_BASE 0x00100000u
+#define KJ_IMAGE_WATCH_BYTES 0x02000000u
 
 void NitroMain(void);
 
@@ -101,6 +109,7 @@ void kj_game_main(const kj_game_settings *settings) {
 
     NitroPort_SetOverlays(gHeartgoldOverlays, gHeartgoldOverlayCount);
     NitroPort_InitArm7Services();
+    kj_g3_dl_trust_init((const void *)KJ_IMAGE_BASE, KJ_IMAGE_WATCH_BYTES);
 
     NitroPort_Log("[kj] starting %s", KJ_EDITION);
     NitroMain();

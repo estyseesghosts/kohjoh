@@ -27,6 +27,7 @@
 #include "kj_g3_cull.h"
 #include "kj_g3_diag_internal.h"
 #include "kj_g3_dl_internal.h"
+#include "kj_g3_dl_trust.h"
 #include "kj_g3_matrix.h"
 #include "kj_lighting.h"
 
@@ -3150,9 +3151,9 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
     /* Leading state run: an identical prefix restores its end state instead
      * of re-executing BEGIN/material/matrix setters through the dispatcher.
      * dl_pure_mask proves the run is absolute setters only. The caller has
-     * just compared the whole list with the retained words, or replaced them
-     * and cleared this snapshot (dl_drop_recording), so a nonzero mask means
-     * the prefix is unchanged. */
+     * just checked the whole list against the retained words
+     * (kj_g3_dl_content_same), or replaced them and cleared this snapshot
+     * (dl_drop_recording), so a nonzero mask means the prefix is unchanged. */
     uint32_t k = 0;
     {
         dl_state *st = e->snap;
@@ -3840,8 +3841,8 @@ static void dl_compile_commands(dl_entry *e) {
     e->command_plan = true;
 }
 
-static void dl_decode_never(const dl_entry *e, const uint32_t *words, size_t count) {
-    if (!e->command_plan || !kj_bytes_same(e->words, words, count * 4u)) {
+static void dl_decode_never(dl_entry *e, const uint32_t *words, size_t count) {
+    if (!e->command_plan || !kj_g3_dl_content_same(e, words, (uint32_t)count)) {
         decode_words(words, count);
         return;
     }
@@ -3975,7 +3976,7 @@ static bool compile_vertex_plan(dl_entry *e) {
 }
 
 static void vertex_plan(dl_entry *e, const uint32_t *words, size_t count) {
-    bool changed = !kj_bytes_same(e->words, words, count * 4u);
+    bool changed = !kj_g3_dl_content_same(e, words, (uint32_t)count);
     if (changed) {
         memcpy(e->words, words, count * 4u);
         dl_drop_recording(e);
@@ -4176,7 +4177,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
             e->key_misses = 1;
         }
 #endif
-        const bool words_same = kj_bytes_same(e->words, words, count * 4u);
+        const bool words_same = kj_g3_dl_content_same(e, words, (uint32_t)count);
 #ifndef HGSS_PROFILE_OFF
         /* A large list whose bytes did not change but whose key missed is
          * geometry being rebuilt for a state dependency, not new content.

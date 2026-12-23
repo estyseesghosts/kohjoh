@@ -77,9 +77,9 @@ static void Transfer(u32 dmaNo, u32 cnt)
 
     /* Invalidate metadata for the address range touched by this DMA. */
     if (destStep < 0) {
-        NitroPort_WideObjInvalidate((const void *)(dest - (count - 1) * unit), count * unit);
+        NitroPort_MemoryWritten((const void *)(dest - (count - 1) * unit), count * unit);
     } else {
-        NitroPort_WideObjInvalidate((const void *)dest, destStep == 0 ? unit : count * unit);
+        NitroPort_MemoryWritten((const void *)dest, destStep == 0 ? unit : count * unit);
     }
 
     /* One unit at a time, in order, like the hardware: a fixed destination

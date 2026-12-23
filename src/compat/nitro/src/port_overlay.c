@@ -143,6 +143,7 @@ void NitroPort_OverlayClearBss(const FSOverlayInfo *p_ovi)
     o = &sOverlays[p_ovi->header.id];
     if (o->bssEnd > o->bssStart) {
         memset(o->bssStart, 0, (size_t)(o->bssEnd - o->bssStart));
+        NitroPort_MemoryWritten(o->bssStart, (unsigned)(o->bssEnd - o->bssStart));
     }
 }
 
@@ -157,6 +158,7 @@ BOOL NitroPort_OverlayLoadImage(const FSOverlayInfo *p_ovi)
     o = &sOverlays[id];
     if (sInitialData[id] != NULL) {
         memcpy(o->dataStart, sInitialData[id], (size_t)(o->dataEnd - o->dataStart));
+        NitroPort_MemoryWritten(o->dataStart, (unsigned)(o->dataEnd - o->dataStart));
     }
     NitroPort_OverlayClearBss(p_ovi);
     sLoaded[id] = TRUE;

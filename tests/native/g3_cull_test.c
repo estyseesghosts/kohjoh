@@ -75,6 +75,7 @@ int main(void) {
      * kind each, small meshes around the origin. */
     static uint32_t lists[12][400];
     size_t sizes[12];
+    kj_g3_dl_trust_init(lists, sizeof(lists));
     for (unsigned l = 0; l < 12; ++l) {
         size_t n = 0;
         lists[l][n++] = 0x40;
@@ -116,6 +117,12 @@ int main(void) {
             const int32_t tx = ((int32_t)(l * 9u + frame) % 90 - 45) * 4096 / 4;
             const int32_t ty = ((int32_t)(l * 5u) % 30 - 15) * 4096 / 4;
             execute(0x1c, (const uint32_t[]){(uint32_t)tx, (uint32_t)ty, (uint32_t)(-6 * 4096)});
+            if (frame % 40u == 39u && l == frame % 12u) {
+                /* A model reloaded in place: the list's last vertex but one moves. */
+                lists[l][sizes[l] - 8u] ^= 0x01000100u;
+                NitroPort_GxMemoryWritten(lists[l], sizes[l] * 4u);
+            }
+            NitroPort_GxResourceList(lists[l], sizes[l] * 4u);
             NitroPort_GxFifoWords(lists[l], sizes[l]);
         }
         execute(0x50, (const uint32_t[]){0});
@@ -140,6 +147,13 @@ int main(void) {
     }
     printf("visible %016llx\n", (unsigned long long)visible_hash);
     fprintf(stderr, "triangles %lu visible %lu\n", (unsigned long)total, (unsigned long)visible);
+#ifdef KJ_DL_CACHE
+    /* The replays above skipped the compare, and every reload was reported. */
+    for (unsigned l = 0; l < 12; ++l) {
+        assert(kj_g3_dl_store_lookup(lists[l], (uint32_t)sizes[l])->trust_epoch != 0);
+    }
+    assert(kj_g3_dl_trust_failures() == 0);
+#endif
 #if !defined(HGSS_PROFILE_OFF) && !defined(KJ_G3_NO_CULL)
     /* The lazy whole-list snapshot must be captured after a culled replay and
      * then actually short-circuit later ones (proves the idea, not its cost). */

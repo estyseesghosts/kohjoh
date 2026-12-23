@@ -14,6 +14,7 @@
 
 #include <nitro/types.h>
 #include <nitro/mi/uncompress.h>
+#include <nitro_port.h>
 #include <stdint.h>
 
 static u32 readHeader(const u8 **src)
@@ -23,6 +24,12 @@ static u32 readHeader(const u8 **src)
 
     *src = p + 4;
     return header;
+}
+
+/* Report the finished output: `end` is one past the last byte stored. */
+static void outputWritten(const void *start, const void *end)
+{
+    NitroPort_MemoryWritten(start, (unsigned)((const u8 *)end - (const u8 *)start));
 }
 
 /* ------------------------------------------------------------ LZ77 */
@@ -77,6 +84,7 @@ void MI_UncompressLZ8(const void *srcp, void *destp)
             }
         }
     }
+    outputWritten(destp, dest);
 }
 
 void MI_UncompressLZ16(const void *srcp, void *destp)
@@ -113,6 +121,7 @@ void MI_UncompressRL8(const void *srcp, void *destp)
             }
         }
     }
+    outputWritten(destp, dest);
 }
 
 void MI_UncompressRL16(const void *srcp, void *destp)
@@ -168,6 +177,7 @@ void MI_UncompressHuffman(const void *srcp, void *destp)
             }
         }
     }
+    outputWritten(destp, dest);
 }
 
 /* ------------------------------------------------------- filters */
@@ -184,6 +194,7 @@ void MI_UnfilterDiff8(const void *srcp, void *destp)
         sum = (u8)(sum + src[i]);
         dest[i] = sum;
     }
+    outputWritten(destp, dest + size);
 }
 
 void MI_UnfilterDiff16(const void *srcp, void *destp)
@@ -198,6 +209,7 @@ void MI_UnfilterDiff16(const void *srcp, void *destp)
         sum = (u16)(sum + (src[i] | (src[i + 1] << 8)));
         *dest++ = sum;
     }
+    outputWritten(destp, dest);
 }
 
 /* ------------------------------------------------------- bit unpacking */
@@ -237,4 +249,5 @@ void MI_UnpackBits(const void *srcp, void *destp, MIUnpackBitsParam *paramp)
             }
         }
     }
+    outputWritten(destp, dest);
 }

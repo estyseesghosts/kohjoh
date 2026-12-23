@@ -67,3 +67,8 @@ __attribute__((weak)) bool kj_perf_capture_sampled(void) {
     return true;
 }
 #endif
+
+/* For fixtures that never log; the others define their own. */
+__attribute__((weak)) void NitroPort_Log(const char *fmt, ...) {
+    (void)fmt;
+}

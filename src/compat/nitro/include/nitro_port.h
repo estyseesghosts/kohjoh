@@ -137,6 +137,9 @@ void NitroPort_WideObjEntry(unsigned engine, unsigned slot);
 void NitroPort_WideObjCommit(unsigned engine, unsigned first, unsigned last);
 void NitroPort_WideObjReset(unsigned engine, unsigned first, unsigned last);
 void NitroPort_WideObjInvalidate(const void *dest, unsigned size);
+/* Every SDK copy, fill, DMA, decompression and file read reports the range it
+ * writes here, for the caches that retain DS memory. */
+void NitroPort_MemoryWritten(const void *dest, unsigned size);
 const int8_t *NitroPort_WideObjOffsets(void);
 
 /* Both screens, each 256x192: what the DS's upper and lower screens show. */

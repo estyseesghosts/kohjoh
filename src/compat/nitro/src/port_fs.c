@@ -334,7 +334,9 @@ BOOL NitroPort_PakOwnFileRead(uint32_t id, uint32_t offset, void *dest, uint32_t
     if (total == 0 || offset > total || size > total - offset) {
         return FALSE;
     }
-    return pak_read(sPak, id, offset, dest, size) == PAK_OK ? TRUE : FALSE;
+    PakResult read = pak_read(sPak, id, offset, dest, size);
+    NitroPort_MemoryWritten(dest, size);
+    return read == PAK_OK ? TRUE : FALSE;
 }
 
 /* (NitroPort_FsReadStats; the game's thread only) */
@@ -384,6 +386,7 @@ FSResult NitroPort_PakArchiveProc(FSFile *file, FSCommandType command)
         u64 start = NitroPortPlatform_Nanoseconds();
         PakResult read = pak_read(sPak, file->prop.file.own_id, position,
                                   file->arg.readfile.dst, length);
+        NitroPort_MemoryWritten(file->arg.readfile.dst, length);
         sStatNanos += NitroPortPlatform_Nanoseconds() - start;
         sStatReads++;
         sStatBytes += length;

@@ -21,6 +21,13 @@ extern "C" {
 void NitroPort_GxDirectWrite(int opcode, uint32_t value);
 void NitroPort_GxFifoWord(uint32_t value);
 void NitroPort_GxFifoWords(const uint32_t *words, size_t count);
+/* The next packed list sent lies inside a loaded model, which the game only
+ * replaces by loading over it or freeing it. `list` is not kept past the
+ * send and is only compared by address. */
+void NitroPort_GxResourceList(const void *list, uint32_t size_bytes);
+/* Memory was written, loaded or freed: retained copies of display lists in
+ * it must be compared again. Report a load after its last byte is stored. */
+void NitroPort_GxMemoryWritten(const void *dest, uint32_t size_bytes);
 /* Render-only producers may suppress a not-yet-started discarded scene. */
 int NitroPort_SkipSceneBuild(void);
 

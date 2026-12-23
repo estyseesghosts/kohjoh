@@ -1,0 +1,136 @@
+From 89a4d585fe82d9ed6e2ba6b05777075c041597ed Mon Sep 17 00:00:00 2001
+From: terezi <jules@foxtails.me>
+Date: Wed, 23 Dec 2026 02:38:14 -0500
+Subject: [PATCH] nns: report freed heap memory and model display lists to the
+ port (SDK_PORT_3DS)
+
+---
+ src/fnd_expheap.c    | 10 ++++++++++
+ src/fnd_frameheap.c  | 13 +++++++++++++
+ src/fnd_heapcommon.c |  7 +++++++
+ src/g3d_gecom.c      |  5 +++++
+ 4 files changed, 35 insertions(+)
+
+diff --git a/src/fnd_expheap.c b/src/fnd_expheap.c
+index 98a6f03..a8bea08 100644
+--- a/src/fnd_expheap.c
++++ b/src/fnd_expheap.c
+@@ -1,6 +1,10 @@
+ #include <nitro.h>
+ #include <nnsys/fnd_internal.h>
+ 
++#ifdef SDK_PORT_3DS
++void NitroPort_MemoryWritten(const void *dest, unsigned size);
++#endif
++
+ #define EXPHEAP_SIGNATURE     0x45585048 // 'EXPH'
+ #define MBLOCK_FREE_SIGNATURE 0x4652     // 'FR'
+ #define MBLOCK_USED_SIGNATURE 0x5544     // 'UD'
+@@ -320,6 +324,9 @@ u32 NNS_FndResizeForMBlockExpHeap(NNSFndHeapHandle heap, void *memBlock, u32 siz
+         shrink.start = (u8 *)(size + (u32)data);
+         shrink.end = (u8 *)(block->blockSize + ((u32)block + sizeof(ExpHeapBlock)));
+         block->blockSize = size;
++#ifdef SDK_PORT_3DS
++        NitroPort_MemoryWritten(shrink.start, (u32)(shrink.end - shrink.start));
++#endif
+         if (!RecycleRegion(&expHeap->exp.freeBlocks, &shrink)) {
+             block->blockSize = oldSize;
+         }
+@@ -331,6 +338,9 @@ void NNS_FndFreeToExpHeap(NNSFndHeapHandle heap, void *memBlock) {
+     MemRegion region;
+     ExpHeapBlock *block = (ExpHeapBlock *)((u8 *)memBlock - sizeof(ExpHeapBlock));
+     GetRegionOfMBlock(&region, block);
++#ifdef SDK_PORT_3DS
++    NitroPort_MemoryWritten(region.start, (u32)(region.end - region.start));
++#endif
+     RemoveMBlock(&((ExpHeap *)heap)->exp.usedBlocks, block);
+     RecycleRegion(&((ExpHeap *)heap)->exp.freeBlocks, &region);
+ }
+diff --git a/src/fnd_frameheap.c b/src/fnd_frameheap.c
+index e282cbe..3873149 100644
+--- a/src/fnd_frameheap.c
++++ b/src/fnd_frameheap.c
+@@ -3,6 +3,17 @@
+ 
+ #include "MSL_C/stdlib.h"
+ 
++#ifdef SDK_PORT_3DS
++void NitroPort_MemoryWritten(const void *dest, unsigned size);
++#endif
++
++// Freed memory may be reused without a further report, so report the whole heap.
++static inline void ReportFree(FrameHeap *heap) {
++#ifdef SDK_PORT_3DS
++    NitroPort_MemoryWritten(heap->head.heapStart, (u32)((u8 *)heap->head.heapEnd - (u8 *)heap->head.heapStart));
++#endif
++}
++
+ #define FRMHEAP_SIGNATURE 0x46524d48 // 'FRMH'
+ 
+ // The option flags live in the heap header's attribute word, directly in front of the allocator pair.
+@@ -88,6 +99,7 @@ void *NNS_FndAllocFromFrmHeapEx(NNSFndHeapHandle heap, u32 size, int alignment)
+ }
+ 
+ void NNS_FndFreeToFrmHeap(NNSFndHeapHandle heap, u32 mode) {
++    ReportFree((FrameHeap *)heap);
+     if (mode & 1) {
+         FreeHead__FrameHeap((FrameHeap *)heap);
+     }
+@@ -140,6 +152,7 @@ BOOL NNS_FndFreeByStateToFrmHeap(NNSFndHeapHandle heap, u32 tag) {
+     if (state == NULL) {
+         return FALSE;
+     }
++    ReportFree(frameHeap);
+     frameHeap->frame.head = state->head;
+     frameHeap->frame.tail = state->tail;
+     frameHeap->frame.state = state->prev;
+diff --git a/src/fnd_heapcommon.c b/src/fnd_heapcommon.c
+index ac2456b..e030807 100644
+--- a/src/fnd_heapcommon.c
++++ b/src/fnd_heapcommon.c
+@@ -1,6 +1,10 @@
+ #include <nitro.h>
+ #include <nnsys/fnd_internal.h>
+ 
++#ifdef SDK_PORT_3DS
++void NitroPort_MemoryWritten(const void *dest, unsigned size);
++#endif
++
+ extern BOOL gFndRootHeapListInitialized; // root heap list initialised
+ extern NNSFndList gFndRootHeapList;      // heaps that are not contained in another heap
+ 
+@@ -44,5 +48,8 @@ void NNSi_FndInitHeapHead(NNSiFndHeapHead *heap, u32 signature, void *heapStart,
+ 
+ void NNSi_FndFinalizeHeap(NNSiFndHeapHead *heap) {
+     NNSFndList *list = FindListContainHeap(heap);
++#ifdef SDK_PORT_3DS
++    NitroPort_MemoryWritten(heap->heapStart, (u32)((u8 *)heap->heapEnd - (u8 *)heap->heapStart));
++#endif
+     NNS_FndRemoveListObject(list, heap);
+ }
+diff --git a/src/g3d_gecom.c b/src/g3d_gecom.c
+index 7abce97..ff67623 100644
+--- a/src/g3d_gecom.c
++++ b/src/g3d_gecom.c
+@@ -3,6 +3,7 @@
+ #if defined(SDK_PORT_3DS)
+ extern void NitroPort_GxFifoWord(unsigned int value);
+ extern void NitroPort_GxDirectWrite(int opcode, uint32_t parameter);
++extern void NitroPort_GxResourceList(const void *list, uint32_t size_bytes);
+ #endif
+ 
+ #include <nnsys/g3d_util_internal.h>
+@@ -38,6 +39,10 @@ void NNS_G3dGeSendDL(const void *pDL, u32 size) {
+         return;
+     }
+     NNS_G3dGeFlushBuffer();
++#ifdef SDK_PORT_3DS
++    /* Every caller sends a list stored inside a model resource. */
++    NitroPort_GxResourceList(pDL, size);
++#endif
+     gGeBufferState.isLocked = TRUE;
+     if (gGeBufferState.useFastDma) {
+         MI_SendGXCommandAsyncFast(GXi_DmaId, pDL, size, simpleUnlock_, (void *)&gGeBufferStateIsLocked);
+-- 
+2.56.1
+

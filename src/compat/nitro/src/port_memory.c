@@ -10,6 +10,7 @@
 
 #include <nitro/types.h>
 #include <nitro_port.h>
+#include <nitro_port_gx3d.h>
 #include <string.h>
 
 #define ALIGNED __attribute__((aligned(32)))
@@ -90,6 +91,12 @@ void NitroPort_WideObjInvalidate(const void *dest, unsigned size)
             s_oam_active[p] = 0;
         }
     }
+}
+
+void NitroPort_MemoryWritten(const void *dest, unsigned size)
+{
+    NitroPort_WideObjInvalidate(dest, size);
+    NitroPort_GxMemoryWritten(dest, size);
 }
 
 const int8_t *NitroPort_WideObjOffsets(void)

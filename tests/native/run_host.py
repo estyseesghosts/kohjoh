@@ -119,6 +119,9 @@ def main():
     build_and_run("kj_g3_dl_store_test",
                   ["tests/native/kj_g3_dl_store_test.c", "src/runtime/kj_g3_dl_store.c"],
                   ["src", "src/runtime"])
+    build_and_run("kj_g3_dl_trust_test",
+                  ["tests/native/kj_g3_dl_trust_test.c", "src/runtime/kj_g3_dl_trust.c"],
+                  ["src", "src/runtime", "src/compat/nitro/include"])
     build_and_run("kj_g3_cull_test", ["tests/native/kj_g3_cull_test.c"],
                   ["src", "src/runtime"])
     build_and_run("kj_bytes_test",
