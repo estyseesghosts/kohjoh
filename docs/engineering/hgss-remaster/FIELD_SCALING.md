@@ -17,7 +17,7 @@ rules.
 
 The canonical offsets are derived, not hardcoded:
 `offset = (surface_dimension - scale * DS_dimension) / 2`, with a DS canvas of
-256x192 (`src/graphics/world_view.c`). The visible DS bounds and clip
+256x192 (`engine/src/graphics/world_view.c`). The visible DS bounds and clip
 half-extents therefore follow from the same description:
 
 | Mode | Visible DS x | Visible DS y | Clip half x/y |
@@ -28,23 +28,23 @@ half-extents therefore follow from the same description:
 
 ## Ownership
 
-- `src/app/config.{c,h}` — one startup read of
+- `engine/src/app/config.{c,h}` — one startup read of
   `sdmc:/3ds/kohjoh/config.txt`; pure, host-testable parser; safe legacy
   fallback; never touches SD during rendering.
-- `src/graphics/world_view.{c,h}` — authoritative DS -> active surface
+- `engine/src/graphics/world_view.{c,h}` — authoritative DS -> active surface
   mapping, visible bounds, clip extents, viewport/scissor math and cache key.
-- `src/runtime/kj_field_view.{c,h}` — immutable per-scene field-view
+- `engine/src/runtime/kj_field_view.{c,h}` — immutable per-scene field-view
   description, committed at frame publication before geometry production.
   Menus and battles get legacy; only the resolved field overlay gets the
   configured mode. Generation changes when the projection changes.
-- `src/graphics/pica/targets.{c,h}` — physical display targets and the 2D
+- `engine/src/graphics/pica/targets.{c,h}` — physical display targets and the 2D
   interface projection; allocates the offscreen surface only for 2x.
-- `src/graphics/pica/offscreen.{c,h}` — persistent 256x128 RGBA8 texture with
+- `engine/src/graphics/pica/offscreen.{c,h}` — persistent 256x128 RGBA8 texture with
   a 200x120 active viewport and D24S8 attachment, created through
   `C3D_RenderTargetCreateFromTex()`; allocation failure falls back to legacy.
-- `src/graphics/g3d/g3d.c` — `make_fixup()` uses the active world view and is
+- `engine/src/graphics/g3d/g3d.c` — `make_fixup()` uses the active world view and is
   recomputed per batch (no stale matrix across scene transitions).
-- `src/runtime/kj_g3.c` — game-facing box tests and retained-display-list
+- `engine/src/runtime/kj_g3.c` — game-facing box tests and retained-display-list
   planes derive their extents from the field view (`clip_hx`/`clip_hy`) plus a
   guard margin; game-facing tests are never tightened below legacy.
   `script.txt` `debug: 0x800` disables only the visibility optimisation.

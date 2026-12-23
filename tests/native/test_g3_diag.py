@@ -14,7 +14,7 @@ import tempfile
 from string import Template
 
 ROOT = Path(__file__).resolve().parents[2]
-G3 = (ROOT / "src/runtime/kj_g3.c").read_text(encoding="utf-8")
+G3 = (ROOT / "engine/src/runtime/kj_g3.c").read_text(encoding="utf-8")
 
 
 def function(source, signature):
@@ -250,13 +250,13 @@ def compile_and_run(cc, tmp, name, profile):
     exe = tmp / (name + ".exe")
     flags = [cc, "-std=gnu11", "-O2", "-Wall", "-Wextra",
              "-Wno-unused-function", "-Wno-unused-variable", "-I", str(tmp),
-             "-I", str(ROOT / "src"), "-I", str(ROOT / "src/runtime")]
+             "-I", str(ROOT / "engine/src"), "-I", str(ROOT / "engine/src/runtime")]
     if not profile:
         flags += ["-DHGSS_PROFILE_OFF"]
     else:
         flags += ["-DKJ_G3_CULL"]
     subprocess.run([*flags, harness.as_posix(),
-                    (ROOT / "src/runtime/kj_g3_diag.c").as_posix(),
+                    (ROOT / "engine/src/runtime/kj_g3_diag.c").as_posix(),
                     "-o", exe.as_posix()], check=True)
     subprocess.run([exe.as_posix()], check=True)
 

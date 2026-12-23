@@ -13,7 +13,7 @@ import tempfile
 from string import Template
 
 ROOT = Path(__file__).resolve().parents[2]
-RENDERER = (ROOT / "src/graphics/renderer.c").read_text(encoding="utf-8")
+RENDERER = (ROOT / "engine/src/graphics/renderer.c").read_text(encoding="utf-8")
 
 
 def function(source, signature):

@@ -367,13 +367,13 @@ def _make_out(subproject, out):
     """
     if out is None:
         return None
-    return Path(os.path.relpath(out, REPO / "src" / "compat" / subproject)).as_posix()
+    return Path(os.path.relpath(out, REPO / "engine" / "src" / "compat" / subproject)).as_posix()
 
 
 def nitro_overrides(root, target, out=None, subdir="nitro"):
     sdk, nns = make_shim(root)
     keep, _ = sdk_sources(root)
-    nitro = REPO / "src" / "compat" / "nitro"
+    nitro = REPO / "engine" / "src" / "compat" / "nitro"
     gen = msys(Path(out) / "gen") if out else msys(nitro / "build" / target / "gen")
     extra = [f"OUT={_make_out(subdir, out)}", f"GEN={msys(Path(out) / 'gen')}"] if out else []
     return extra + [f"SDK={msys(sdk)}",
@@ -461,7 +461,7 @@ def _write_nm_wrapper(out, target):
 
 def nitrosystem_overrides(root, target, out=None):
     sdk, nns = make_shim(root)
-    nitrosystem = REPO / "src" / "compat" / "nitrosystem"
+    nitrosystem = REPO / "engine" / "src" / "compat" / "nitrosystem"
     gen_path = Path(out) / "gen" if out else nitrosystem / "build" / target / "gen"
     gen = msys(gen_path)
     write_nns_all_headers(gen_path, root, nns)
@@ -547,11 +547,11 @@ def run_sdat_render(root, target, out):
     if out is None:
         sys.exit("sdat-render needs --out (a private build directory)")
     out = Path(out).resolve()
-    nitro_dir = REPO / "src" / "compat" / "nitro"
+    nitro_dir = REPO / "engine" / "src" / "compat" / "nitro"
     rc = run_make(nitro_dir, target, nitro_overrides(root, target, str(out)), ["lib"])
     if rc:
         return rc
-    rc = run_make(REPO / "src" / "compat" / "nitrosystem", target,
+    rc = run_make(REPO / "engine" / "src" / "compat" / "nitrosystem", target,
                   nitrosystem_overrides(root, target, str(out)), ["lib"])
     if rc:
         return rc
@@ -564,8 +564,8 @@ def run_nitrosystem_test(root, target, out):
     # The binary path doubled as a make goal must use the same OUT spelling the overrides pass
     # (relative to the subproject dir: the vendored recipes run ./$(TEST_BIN)).
     goal = (_make_out("nitrosystem", out) + "/test_nitrosystem") if out else \
-        str(REPO / "src" / "compat" / "nitrosystem" / "build" / target / "test_nitrosystem")
-    rc = run_make(REPO / "src" / "compat" / "nitrosystem", target, ov, [goal])
+        str(REPO / "engine" / "src" / "compat" / "nitrosystem" / "build" / target / "test_nitrosystem")
+    rc = run_make(REPO / "engine" / "src" / "compat" / "nitrosystem", target, ov, [goal])
     if rc:
         return rc
     res = ensure_nns_res(root)
@@ -609,15 +609,15 @@ def main(argv=None):
         if s == "pak":
             pak_out = f"{out}/pak" if out else None
             variables = [f"OUT={_make_out('pak', pak_out)}"] if pak_out else []
-            rc = run_make(REPO / "src" / "compat" / "pak", a.target, variables, a.args or ["test"])
+            rc = run_make(REPO / "engine" / "src" / "compat" / "pak", a.target, variables, a.args or ["test"])
         elif s == "nitro":
-            rc = run_make(REPO / "src" / "compat" / "nitro", a.target,
+            rc = run_make(REPO / "engine" / "src" / "compat" / "nitro", a.target,
                           nitro_overrides(root, a.target, out), a.args or ["test"])
         elif s == "nitrosystem":
             if (a.args or ["test"]) == ["test"]:
                 rc = run_nitrosystem_test(root, a.target, out)
             else:
-                rc = run_make(REPO / "src" / "compat" / "nitrosystem", a.target,
+                rc = run_make(REPO / "engine" / "src" / "compat" / "nitrosystem", a.target,
                               nitrosystem_overrides(root, a.target, out), a.args)
         if rc:
             return rc

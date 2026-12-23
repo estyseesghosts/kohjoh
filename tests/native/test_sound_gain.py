@@ -26,11 +26,11 @@ def render(directory: Path, name: str, defines: list[str]) -> tuple[bytes, array
     """Builds one variant and returns its state log and its samples."""
     exe = directory / name
     pcm = directory / f"{name}.pcm"
-    source = ROOT / "src/compat/nitro/src/port_sound_chip.c"
+    source = ROOT / "engine/src/compat/nitro/src/port_sound_chip.c"
     subprocess.run(
         [CC, "-std=gnu99", "-O2", "-fwrapv", "-fno-strict-aliasing", "-fno-pie", "-no-pie",
          "-Wno-pointer-to-int-cast", "-Wno-int-to-pointer-cast", "-DHGSS_PROFILE_OFF",
-         f'-DSOURCE="{source.as_posix()}"', "-I", str(ROOT / "src/compat/nitro/include"),
+         f'-DSOURCE="{source.as_posix()}"', "-I", str(ROOT / "engine/src/compat/nitro/include"),
          *defines, str(ROOT / "tests/native/sound_gain_test.c"), "-o", str(exe)],
         check=True)
     state = subprocess.run([str(exe), str(pcm)], check=True, capture_output=True).stdout

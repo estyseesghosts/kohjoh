@@ -1,5 +1,5 @@
 /* Native tests for the field_scale parser (pixel-perfect.txt, Task 2).
- * Build: cc -I src tests/native/config_test.c src/app/config.c -o config_test
+ * Build: cc -I src tests/native/config_test.c engine/src/app/config.c -o config_test
  * config.c's kj_log dependency is stubbed here so no 3DS service is needed. */
 #include <assert.h>
 #include <stdio.h>

@@ -361,7 +361,7 @@ def make_png(width: int, height: int) -> bytes:
 
 def main():
     cc = os.environ.get("CC", "gcc")
-    source = (ROOT / "src/graphics/g2d/wideart.c").as_posix()
+    source = (ROOT / "engine/src/graphics/g2d/wideart.c").as_posix()
     with tempfile.TemporaryDirectory(prefix="kohjoh-wideart-") as tmp:
         tmp = Path(tmp)
         (tmp / "3ds.h").write_text(THREE_DS_H)
@@ -382,7 +382,7 @@ def main():
         harness = tmp / "wideart_test.c"
         harness.write_text(TEST_C, encoding="utf-8")
         flags = [cc, "-std=gnu11", "-O2", "-Wall", "-Wextra",
-                 "-I", tmp.as_posix(), "-I", (ROOT / "src").as_posix()]
+                 "-I", tmp.as_posix(), "-I", (ROOT / "engine/src").as_posix()]
         module_obj = tmp / "wideart.o"
         subprocess.run([*flags, "-Dmalloc=test_malloc", "-c", source, "-o", module_obj.as_posix()],
                        cwd=ROOT, check=True)

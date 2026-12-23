@@ -19,12 +19,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 CTR = Path(os.environ.get("LIBCTRU_INCLUDE", "/opt/devkitpro/libctru/include"))
 HEADERS = (
-    "src/graphics/g2d/g2d.h",
-    "src/graphics/g2d/g2d_internal.h",
-    "src/graphics/renderer_diag_internal.h",
-    "src/runtime/kj_g3.h",
-    "src/runtime/kj_g3_dl_internal.h",
-    "src/runtime/kj_g3_diag_internal.h",
+    "engine/src/graphics/g2d/g2d.h",
+    "engine/src/graphics/g2d/g2d_internal.h",
+    "engine/src/graphics/renderer_diag_internal.h",
+    "engine/src/runtime/kj_g3.h",
+    "engine/src/runtime/kj_g3_dl_internal.h",
+    "engine/src/runtime/kj_g3_diag_internal.h",
 )
 
 
@@ -40,9 +40,9 @@ def main():
             result = subprocess.run(
                 [cc, "-std=gnu11", "-fsyntax-only", "-include", "3ds.h",
                  "-include", "citro3d.h", "-include", header,
-                 "-I", str(CTR), "-I", str(ROOT / "src"),
-                 "-I", str(ROOT / "src/runtime"),
-                 "-I", str(ROOT / "src/compat/nitro/include"),
+                 "-I", str(CTR), "-I", str(ROOT / "engine/src"),
+                 "-I", str(ROOT / "engine/src/runtime"),
+                 "-I", str(ROOT / "engine/src/compat/nitro/include"),
                  empty.as_posix()], cwd=ROOT, capture_output=True, text=True)
             if result.returncode:
                 failed = True

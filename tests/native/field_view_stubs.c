@@ -1,5 +1,5 @@
 /* Minimal legacy field-view description for the differential G3 harnesses.
- * Production code uses src/runtime/kj_field_view.c; these stubs only keep the
+ * Production code uses engine/src/runtime/kj_field_view.c; these stubs only keep the
  * harnesses independent of the SD script parser while preserving the exact
  * legacy visibility constants. */
 #include "diagnostics/perf.h"

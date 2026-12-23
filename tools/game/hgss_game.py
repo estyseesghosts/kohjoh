@@ -50,6 +50,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
+# The code this port shares with sinjoh; src/ holds only what is HGSS's own.
+ENGINE = REPO / "engine" / "src"
+PORT = REPO / "src"
 TOOLS = REPO / "tools" / "game"
 DEFAULT_ROOT = REPO / "build" / "upstream"
 
@@ -105,7 +108,7 @@ LINK_DATA_EXCLUDED = ("lib/NitroDWC/asm/dwc_gamespy_bss.o",
 # provide the table from the port object below.
 NNS_VOLUME_ALIAS_SECTION = ".rodata.alias_d750"
 NNS_VOLUME_SDK_SOURCE = "lib/asm/nitro_sdk_data.s"
-NNS_VOLUME_PORT_SOURCE = REPO / "src" / "compat" / "hgss" / "src" / "nns_volume_table.c"
+NNS_VOLUME_PORT_SOURCE = PORT / "compat" / "hgss" / "src" / "nns_volume_table.c"
 NNS_VOLUME_SYMBOL = "_0210D750"
 # 256 entries: 0..127 are SNDi_DecibelTable and 128..255 are the DS's
 # .rodata.unified_01 tail that the port source reproduces. snd_player.c indexes
@@ -150,14 +153,14 @@ def game_defines() -> list[str]:
     return ["-D" + GAME["define"]]
 
 WARNINGS = ["-Wall", "-Wuninitialized", "-Wmaybe-uninitialized"]
-# Kohjoh first-party 3DS code (src/app, graphics, audio, storage, content,
+# Kohjoh first-party 3DS code (engine/src/app, graphics, audio, storage, content,
 # diagnostics). Legacy/decomp code keeps WARNINGS above; these flags are
 # deliberately not mixed into the DS-ABI/game build, whose vendored headers
 # and emulated compiler are outside this boundary.
 FIRST_PARTY_WARNINGS = ["-Wall", "-Wextra", "-Wshadow", "-Wundef",
                         "-Wstrict-prototypes", "-Wmissing-prototypes",
                         "-Wpointer-arith", "-Wformat=2", "-Werror"]
-# src/runtime is first-party but must compile in the DS ABI with NitroSDK
+# engine/src/runtime is first-party but must compile in the DS ABI with NitroSDK
 # headers, so the C-only prototype rules stay out. The rest is useful and is
 # checked separately from the decomp game objects. The NitroSDK headers use
 # `u32 const` returns, which -Wextra reports as ignored qualifiers; that is a
@@ -308,9 +311,9 @@ def hgss_includes(root: Path, sdk: Path, gen: Path) -> list[str]:
     the game's own include directory, its library headers, the generated
     naix/msg headers under files/, and the generated overlay-id header.
     """
-    nitro_dir = REPO / "src" / "compat" / "nitro"
+    nitro_dir = ENGINE / "compat" / "nitro"
     return nitro.sdk_includes(root, sdk, nitro_dir, gen) + [
-        f"-I{REPO / 'src' / 'compat' / 'pak' / 'include'}",
+        f"-I{ENGINE / 'compat' / 'pak' / 'include'}",
         # After the system headers: HGSS's lib/include has the game's own
         # <dwc/...> and other library headers, but also Metrowerks
         # stdarg.h/stddef.h/string.h. -idirafter lets the real system headers
@@ -357,27 +360,28 @@ def app_sources(target: str) -> list[Path]:
     the 3DS runtime; they never include libctru (see ctr_sources)."""
     if target not in ("host32", "3ds"):
         raise ValueError(f"unknown target {target!r}")
-    compat = REPO / "src" / "compat"
+    compat = ENGINE / "compat"
     sources = [compat / "stubs" / "cpp_runtime.c",
-               compat / "hgss" / "src" / "msl_runtime.c",
-               compat / "hgss" / "src" / "nns_volume_table.c",
+               PORT / "compat" / "hgss" / "src" / "msl_runtime.c",
+               PORT / "compat" / "hgss" / "src" / "nns_volume_table.c",
                compat / "stubs" / "wm_stubs.c",
                compat / "stubs" / "dsprot_stubs.c",
                compat / "stubs" / "mb_stubs.c"]
-    sources += sorted((REPO / "src" / "runtime").glob("*.c"))
+    sources += sorted([*(ENGINE / "runtime").glob("*.c"),
+                       *(PORT / "game").glob("*.c")], key=lambda p: p.name)
     return sources
 
 
 #: 3DS-side directories: compiled with libctru's ABI (short enums), never
 #: with NitroSDK headers. They talk to the game only through
-#: src/runtime/kj_bridge.h (fixed-width C types only).
+#: engine/src/runtime/kj_bridge.h (fixed-width C types only).
 CTR_SOURCE_DIRS = ("app", "graphics", "audio", "storage", "content", "diagnostics")
 
 
 def ctr_sources() -> list[Path]:
     out: list[Path] = []
     for d in CTR_SOURCE_DIRS:
-        out += sorted((REPO / "src" / d).rglob("*.c"))
+        out += sorted((ENGINE / d).rglob("*.c"))
     return out
 
 
@@ -389,11 +393,11 @@ def ctr_cflags(out: Path) -> list[str]:
             # libctru/citro3d are vendor headers: keep them outside the
             # first-party warning boundary instead of editing them.
             "-isystem", f"{devkitpro() / 'libctru' / 'include'}",
-            f"-I{REPO / 'src'}", f"-I{REPO / 'src' / 'runtime'}", f"-I{out / 'gen'}"]
+            f"-I{ENGINE}", f"-I{ENGINE / 'runtime'}", f"-I{out / 'gen'}"]
 
 
 def shader_sources() -> list[Path]:
-    return sorted((REPO / "src" / "graphics" / "pica" / "shaders").glob("*.v.pica"))
+    return sorted((ENGINE / "graphics" / "pica" / "shaders").glob("*.v.pica"))
 
 
 def shader_objects(out: Path) -> list[Path]:
@@ -493,7 +497,7 @@ def _one_shader_object(out: Path, src: Path) -> Path:
 # linked before libnitro.a, so `pak_open` resolves here and the archive's
 # pak_reader.o member is never loaded. See builder/verify_rom.py: the digests
 # come from its SUPPORTED table, so the two lists cannot drift.
-PAK_READER = REPO / "src" / "compat" / "pak" / "src" / "pak.c"
+PAK_READER = ENGINE / "compat" / "pak" / "src" / "pak.c"
 PAK_SUPPORTED_ANCHOR = "static int supported_sha1(const unsigned char *digest)"
 PAK_RETURN_ANCHOR = "    return matches_sha1(digest, "
 
@@ -1263,7 +1267,7 @@ def link_command(cc: str, target: str, app_objects: list[Path],
                  "-Wl,--undefined=kj_game_main", "-Wl,--undefined=NitroMain",
                  # the DS side is 4-byte enums by design; no enum crosses the bridge
                  "-Wl,--no-enum-size-warning",
-                 # Short GPU commands (src/graphics/pica/gpu_commands.c).
+                 # Short GPU commands (engine/src/graphics/pica/gpu_commands.c).
                  "-Wl,--wrap=GPUCMD_Add",
                  # Which hot functions share instruction cache sets
                  # (tools/layout/hot_order.py, which reads the map).
@@ -1752,7 +1756,7 @@ def print_freshness_stamp(out: Path) -> None:
     a struct layout should check this line before believing a window."""
     try:
         objects = sorted(out.rglob("*.o"), key=lambda p: p.stat().st_mtime)
-        headers = sorted((REPO / "src").rglob("*.h"), key=lambda p: p.stat().st_mtime)
+        headers = sorted([*ENGINE.rglob("*.h"), *PORT.rglob("*.h")], key=lambda p: p.stat().st_mtime)
         if objects and headers:
             fmt = "%Y-%m-%d %H:%M:%S"
             o, h = objects[-1], headers[-1]
@@ -1843,9 +1847,9 @@ def main(argv: list[str] | None = None) -> int:
     cflags = port_cflags(args.target)
     cxxflags = port_cflags(args.target, cxx=True)
     includes = include_flags(root, out)
-    # The DS-side runtime API (src/runtime/*.h) is included by patched game
+    # The DS-side runtime API (engine/src/runtime/*.h) is included by patched game
     # sources (render_text.c, bg_window.c) under SDK_PORT_3DS.
-    includes.append(f"-I{REPO / 'src' / 'runtime'}")
+    includes.append(f"-I{ENGINE / 'runtime'}")
     overlay_header = out / "gen" / "overlay_ids.h"
     cflags += includes + ["-include", str(overlay_header)]
     cxxflags += includes + ["-include", str(overlay_header)]
@@ -1950,12 +1954,12 @@ def main(argv: list[str] | None = None) -> int:
     app_jobs.append((pak_c, out / "app" / "pak_reader_hgss.o", "c"))
     print(f"== compiling the DS-side runtime ({len(app_jobs)} files)", flush=True)
     app_cflags = list(cflags) + RUNTIME_WARNINGS + [
-        f"-I{REPO / 'src' / 'compat' / 'pak' / 'include'}",
-        f"-I{REPO / 'src' / 'runtime'}"]
+        f"-I{ENGINE / 'compat' / 'pak' / 'include'}",
+        f"-I{ENGINE / 'runtime'}"]
     app_objects, app_failed = compile_objects(
         tools["cc"], app_cflags, app_jobs, args.jobs, log_dir, args.keep_going)
     if args.target == "3ds":
-        ctr_jobs = [(src, out / "ctr" / (src.relative_to(REPO / "src").with_suffix(".o")), "c")
+        ctr_jobs = [(src, out / "ctr" / (src.relative_to(ENGINE).with_suffix(".o")), "c")
                     for src in ctr_sources()]
         print(f"== compiling the 3DS-side runtime ({len(ctr_jobs)} files)", flush=True)
         ctr_objects, ctr_failed = compile_objects(

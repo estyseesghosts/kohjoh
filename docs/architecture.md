@@ -8,8 +8,8 @@ on the 3DS with a new runtime and GPU renderer. Imported code is listed in
 
 | Half | Compiled with | Contents |
 | --- | --- | --- |
-| DS side | NitroSDK headers, 4-byte enums | game, Nitro compat ([`src/compat`](../src/compat)), [`src/runtime`](../src/runtime) |
-| 3DS side | libctru/citro3d, short enums | [`src/app`](../src/app), [`graphics`](../src/graphics), [`audio`](../src/audio), [`storage`](../src/storage), [`diagnostics`](../src/diagnostics) |
+| DS side | NitroSDK headers, 4-byte enums | game, Nitro compat ([`src/compat`](../src/compat)), [`engine/src/runtime`](../src/runtime) |
+| 3DS side | libctru/citro3d, short enums | [`engine/src/app`](../src/app), [`graphics`](../src/graphics), [`audio`](../src/audio), [`storage`](../src/storage), [`diagnostics`](../src/diagnostics) |
 
 They meet only in [`kj_bridge.h`](../src/runtime/kj_bridge.h): fixed-width
 types, no enums, `kj_ds_*` / `kj_ctr_*` functions.

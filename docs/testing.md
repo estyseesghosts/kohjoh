@@ -65,8 +65,8 @@ left transparent). Dumps are written to `sdmc:/3ds/kohjoh/dumps/`.
 `python tools/capture/g3_reference.py dump.kjd out.png` projects the dump's
 decoded 3D scene with plain float math (one flat colour per batch, DS-style
 depth, triangles with a vertex at w <= 0 counted and skipped). Present here but
-missing on the 3DS: the GPU stage (`src/graphics/g3d`). Missing here too: the
-decoder or the game's command stream (`src/runtime/kj_g3.c`, SDK/NNS
+missing on the 3DS: the GPU stage (`engine/src/graphics/g3d`). Missing here too: the
+decoder or the game's command stream (`engine/src/runtime/kj_g3.c`, SDK/NNS
 patches). `--define KJ_G3_ZERO_TRACE` logs the first commands that leave a
 zero position/projection matrix (`[g3zero]`).
 
@@ -81,7 +81,7 @@ ROM. `tools/melonds/shots.ps1` saves timed screenshots to
 
 - `9600-11400 DOWN B`: hold keys over a V-blank range.
 - `debug: 0x1|0x2|0x4|0x8|0x10`: 3D draw without cull / depth test / alpha
-  test / blending / texture (`KJ_DEBUG_*` in `src/app/script.h`).
+  test / blending / texture (`KJ_DEBUG_*` in `engine/src/app/script.h`).
 - `[frame]` lines report submission refresh intervals (0/1/2/3/4+) and hitches with
   per-stage times and counters. Azahar's "App FPS" is not a stutter measure
   (unchanged screens are not presented).
@@ -259,7 +259,7 @@ parameters: those hits still execute matrix/light/state commands and copy
 zero vertices. They are distinct from retained vertex-block replay.
 
 Run `python tests/native/test_touch_tp.py` for the virtual touch panel's
-sample encoding. It compiles the real `src/compat/nitro/src/port_tp.c` against
+sample encoding. It compiles the real `engine/src/compat/nitro/src/port_tp.c` against
 SDK stubs, replays pen-down / drag / pen-up / re-down through the calibration
 and validity filter HGSS uses, and checks that a release contributes no
 drawable point and breaks stroke continuity (issue #28).

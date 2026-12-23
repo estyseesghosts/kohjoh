@@ -14,8 +14,8 @@ import tempfile
 from string import Template
 
 ROOT = Path(__file__).resolve().parents[2]
-RETAINED = (ROOT / "src/graphics/g2d/g2d_retained.c").read_text(encoding="utf-8")
-G2D = (ROOT / "src/graphics/g2d/g2d.c").read_text(encoding="utf-8")
+RETAINED = (ROOT / "engine/src/graphics/g2d/g2d_retained.c").read_text(encoding="utf-8")
+G2D = (ROOT / "engine/src/graphics/g2d/g2d.c").read_text(encoding="utf-8")
 
 
 def function(source, signature):
@@ -310,7 +310,7 @@ def main():
         source.write_text(TEST_C, encoding="utf-8")
         exe = tmp / "g2d_retained_test.exe"
         subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra",
-                        "-I", (ROOT / "src").as_posix(), source.as_posix(), "-o", exe.as_posix()], check=True)
+                        "-I", (ROOT / "engine/src").as_posix(), source.as_posix(), "-o", exe.as_posix()], check=True)
         subprocess.run([exe.as_posix()], check=True)
 
 

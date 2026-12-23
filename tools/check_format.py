@@ -17,8 +17,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRS = ("src/app", "src/graphics", "src/audio", "src/storage", "src/content",
-        "src/diagnostics", "src/runtime", "tests/native")
+DIRS = ("engine/src/app", "engine/src/graphics", "engine/src/audio", "engine/src/storage", "src/game",
+        "engine/src/diagnostics", "engine/src/runtime", "tests/native")
 
 
 def files():

@@ -81,8 +81,8 @@ def main():
         harness.write_text(HARNESS, encoding="utf-8")
         subprocess.run([
             os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
-            "-I", str(ROOT / "src"), str(harness),
-            str(ROOT / "src/app/script.c"), "-o", str(executable),
+            "-I", str(ROOT / "engine/src"), str(harness),
+            str(ROOT / "engine/src/app/script.c"), "-o", str(executable),
         ], check=True)
 
         def run(script, vblanks, *, missing=False):
@@ -131,8 +131,8 @@ def main():
         battle_harness.write_text(BATTLE_HARNESS, encoding="utf-8")
         subprocess.run([
             os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
-            "-I", str(ROOT / "src"), str(battle_harness),
-            str(ROOT / "src/app/script.c"), "-o", str(battle_executable),
+            "-I", str(ROOT / "engine/src"), str(battle_harness),
+            str(ROOT / "engine/src/app/script.c"), "-o", str(battle_executable),
         ], check=True)
         battle_script = work / "battle_script.txt"
         battle_script.write_text("battle: 9 12 34 5 6\ndebug: 0x2\n", encoding="utf-8")

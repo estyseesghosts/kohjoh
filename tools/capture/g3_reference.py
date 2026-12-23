@@ -2,12 +2,12 @@
 """
 g3_reference.py: project the decoded 3D scene of a .kjd dump on the CPU.
 
-The 3DS draws the scene the geometry decoder (src/runtime/kj_g3.c) built:
+The 3DS draws the scene the geometry decoder (engine/src/runtime/kj_g3.c) built:
 object-space vertices, a clip matrix palette and material batches. This
 tool rasterises the same data with plain float math and no GPU state, so a
 part of a model that is missing here was lost in decoding, and a part that
 is present here but missing on the 3DS was lost in the GPU draw stage
-(src/graphics/g3d). Never linked into the 3DS program.
+(engine/src/graphics/g3d). Never linked into the 3DS program.
 
 Each batch gets its own flat colour (shaded by the vertex colour), depth is
 DS-style (w with W-buffering, z/w otherwise, smaller wins) and triangles with

@@ -3,7 +3,7 @@
 
 Four deliberate failures are exercised against the real harness:
   * a nonexistent reference;
-  * a reference with no src/runtime/kj_g3.c;
+  * a reference with no engine/src/runtime/kj_g3.c;
   * an intentionally wrong expected hash;
   * a controlled semantic mutation in a reference's private header.
 
@@ -17,6 +17,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+
+from reference_tree import engine_prefix
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "tests/native/check_hotpaths.py"
@@ -62,12 +64,13 @@ def mutated_commit(tmp):
     index = tmp / "gate-index"
     env = dict(GIT_ENV, GIT_INDEX_FILE=index.as_posix())
     git("read-tree", "HEAD", env=env)
-    header = git("show", "HEAD:src/runtime/kj_g3_matrix.h")
+    path = f"{engine_prefix(ROOT, 'HEAD')}/runtime/kj_g3_matrix.h"
+    header = git("show", f"HEAD:{path}")
     mutated = header.replace("#define KJ_G3_FX_ONE 4096", "#define KJ_G3_FX_ONE 2048", 1)
     if mutated == header:
         raise SystemExit("gate test failed: KJ_G3_FX_ONE marker not found")
     blob = git("hash-object", "-w", "--stdin", input_text=mutated, env=GIT_ENV)
-    git("update-index", "--cacheinfo", f"100644,{blob},src/runtime/kj_g3_matrix.h", env=env)
+    git("update-index", "--cacheinfo", f"100644,{blob},{path}", env=env)
     tree = git("write-tree", env=env)
     return git("commit-tree", tree, "-p", "HEAD", "-m", "gate: mutated matrix scale",
                env=GIT_ENV)
@@ -77,7 +80,7 @@ def main():
     harness("--reference", "does-not-exist", should_fail=True,
             label="nonexistent reference", message="is not a commit")
     harness("--reference", empty_commit(), should_fail=True,
-            label="missing reference source", message="no src/runtime/kj_g3.c")
+            label="missing reference source", message="no engine/src/runtime/kj_g3.c")
     harness("--expect-hash", "sound", "0000000000000000", should_fail=True,
             label="intentionally changed output hash", message="expected hash")
     with tempfile.TemporaryDirectory(prefix="kohjoh-gate-") as tmp:

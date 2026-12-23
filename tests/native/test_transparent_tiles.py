@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-G2D = (ROOT / "src/graphics/g2d/g2d.c").read_text(encoding="utf-8")
+G2D = (ROOT / "engine/src/graphics/g2d/g2d.c").read_text(encoding="utf-8")
 
 
 def function(source, signature):
@@ -241,9 +241,9 @@ def main():
         source.write_text(HARNESS.replace("$PARTS", "\n".join(PARTS)), encoding="utf-8")
         exe = tmp / "transparent_tiles.exe"
         subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-DHGSS_PROFILE_OFF",
-                        "-I", tmp.as_posix(), "-I", (ROOT / "src").as_posix(), source.as_posix(),
-                        (ROOT / "src/graphics/g2d/g2d_layers.c").as_posix(),
-                        (ROOT / "src/graphics/g2d/g2d_retained.c").as_posix(),
+                        "-I", tmp.as_posix(), "-I", (ROOT / "engine/src").as_posix(), source.as_posix(),
+                        (ROOT / "engine/src/graphics/g2d/g2d_layers.c").as_posix(),
+                        (ROOT / "engine/src/graphics/g2d/g2d_retained.c").as_posix(),
                         "-lm", "-o", exe.as_posix()], check=True)
         subprocess.run([exe.as_posix()], check=True)
 

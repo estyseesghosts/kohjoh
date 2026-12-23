@@ -9,7 +9,7 @@ test and is unrelated.
 
 ## Root cause
 
-`publish_touch()` in `src/compat/nitro/src/port_tp.c` reported a released
+`publish_touch()` in `engine/src/compat/nitro/src/port_tp.c` reported a released
 panel as `touch=OFF, x=0, y=0` but still set `validity=SPI_TP_VALIDITY_VALID`.
 That is not what the ARM7 reports. In the pinned driver
 `build/upstream/sub/lib/src/touch_panel_driver.c`, `TP_ExecSampling`'s

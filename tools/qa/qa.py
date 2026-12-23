@@ -5,7 +5,7 @@ A case (tools/qa/manifest.json) names an edition, a save fixture (by
 SHA-256, never committed), an input script, the frames to capture and what
 the log must say there: the active screen, its layout rows, wide-art keys.
 The same case runs in any A/B mode, which turns one widescreen stage off
-through the script's `debug:` flags (src/app/script.h), so a regression is
+through the script's `debug:` flags (engine/src/app/script.h), so a regression is
 pinned to a stage on the same commit, save and trace.
 
     python tools/qa/qa.py list

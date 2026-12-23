@@ -90,7 +90,7 @@ def build_and_run_perf():
             "#include <stdint.h>\n"
             "uint32_t C3D_FrameCounter(int);\n")
         build_and_run("perf_test", ["tests/native/perf_test.c"],
-                      ["src", tmp])
+                      ["engine/src", tmp])
 
 
 def main():
@@ -100,46 +100,46 @@ def main():
     args = parser.parse_args()
     CC = args.cc
 
-    build_and_run("config_test", ["tests/native/config_test.c", "src/app/config.c"],
-                  ["src"])
+    build_and_run("config_test", ["tests/native/config_test.c", "engine/src/app/config.c"],
+                  ["engine/src"])
     build_and_run("field_view_test",
-                  ["tests/native/field_view_test.c", "src/runtime/kj_field_view.c"],
-                  ["src", "src/runtime"])
+                  ["tests/native/field_view_test.c", "engine/src/runtime/kj_field_view.c"],
+                  ["engine/src", "engine/src/runtime"])
     build_and_run("kj_g3_matrix_test",
-                  ["tests/native/kj_g3_matrix_test.c", "src/runtime/kj_g3_matrix.c"],
-                  ["src", "src/runtime"])
+                  ["tests/native/kj_g3_matrix_test.c", "engine/src/runtime/kj_g3_matrix.c"],
+                  ["engine/src", "engine/src/runtime"])
     build_and_run("kj_g3_arena_test",
-                  ["tests/native/kj_g3_arena_test.c", "src/runtime/kj_g3_arena.c"],
-                  ["src", "src/runtime"])
+                  ["tests/native/kj_g3_arena_test.c", "engine/src/runtime/kj_g3_arena.c"],
+                  ["engine/src", "engine/src/runtime"])
     build_and_run("kj_g3_arena_fault_test",
-                  ["tests/native/kj_g3_arena_fault_test.c", "src/runtime/kj_g3_arena.c"],
-                  ["src", "src/runtime"],
+                  ["tests/native/kj_g3_arena_fault_test.c", "engine/src/runtime/kj_g3_arena.c"],
+                  ["engine/src", "engine/src/runtime"],
                   extra=["-DKJ_G3_ARENA_MALLOC=kj_g3_arena_test_malloc",
                          "-DKJ_G3_ARENA_FREE=kj_g3_arena_test_free"])
     build_and_run("kj_g3_dl_store_test",
-                  ["tests/native/kj_g3_dl_store_test.c", "src/runtime/kj_g3_dl_store.c"],
-                  ["src", "src/runtime"])
+                  ["tests/native/kj_g3_dl_store_test.c", "engine/src/runtime/kj_g3_dl_store.c"],
+                  ["engine/src", "engine/src/runtime"])
     build_and_run("kj_g3_dl_trust_test",
-                  ["tests/native/kj_g3_dl_trust_test.c", "src/runtime/kj_g3_dl_trust.c"],
-                  ["src", "src/runtime", "src/compat/nitro/include"])
+                  ["tests/native/kj_g3_dl_trust_test.c", "engine/src/runtime/kj_g3_dl_trust.c"],
+                  ["engine/src", "engine/src/runtime", "engine/src/compat/nitro/include"])
     build_and_run("kj_g3_cull_test", ["tests/native/kj_g3_cull_test.c"],
-                  ["src", "src/runtime"])
+                  ["engine/src", "engine/src/runtime"])
     build_and_run("kj_bytes_test",
-                  ["tests/native/kj_bytes_test.c", "src/runtime/kj_bytes.c"], ["src"])
+                  ["tests/native/kj_bytes_test.c", "engine/src/runtime/kj_bytes.c"], ["engine/src"])
     build_and_run("fog_test",
-                  ["tests/native/fog_test.c", "src/graphics/g3d/fog.c"], ["src"])
+                  ["tests/native/fog_test.c", "engine/src/graphics/g3d/fog.c"], ["engine/src"])
     build_and_run("gpu_commands_test",
-                  ["tests/native/gpu_commands_test.c", "src/graphics/pica/gpu_commands.c"],
+                  ["tests/native/gpu_commands_test.c", "engine/src/graphics/pica/gpu_commands.c"],
                   ["tests/native/stubs"])
     build_and_run("line_regs_test", ["tests/native/line_regs_test.c"],
-                  ["tests/native/stubs", "src/compat/nitro/include",
-                   "src/compat/nitro/src"])
+                  ["tests/native/stubs", "engine/src/compat/nitro/include",
+                   "engine/src/compat/nitro/src"])
     build_and_run("layout_test",
-                  ["tests/native/layout_test.c", "src/graphics/layout/layout.c",
-                   "src/runtime/kj_layouts.c"], ["src", "src/runtime"])
+                  ["tests/native/layout_test.c", "engine/src/graphics/layout/layout.c",
+                   "src/game/kj_layouts.c"], ["engine/src", "engine/src/runtime"])
     build_and_run("world_view_test",
-                  ["tests/native/world_view_test.c", "src/graphics/world_view.c"],
-                  ["src"], link_extra=["-lm"])
+                  ["tests/native/world_view_test.c", "engine/src/graphics/world_view.c"],
+                  ["engine/src"], link_extra=["-lm"])
     build_and_run_perf()
 
     for script in ("test_textures.py", "test_hot_order.py", "test_wideart.py", "test_blend_order.py",

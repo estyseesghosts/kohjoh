@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
-#include "../../src/diagnostics/perf.c"
+#include "../../engine/src/diagnostics/perf.c"
 static uint64_t tick;
 static uint32_t refresh;
 uint64_t svcGetSystemTick(void) {

@@ -32,7 +32,7 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK
 from unicorn.arm_const import UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_C1_C0_2, UC_ARM_REG_FPEXC
 
 ROOT = Path(__file__).resolve().parents[2]
-CHIP = 'src/compat/nitro/src/port_sound_chip.c'
+CHIP = 'engine/src/compat/nitro/src/port_sound_chip.c'
 # MSYS2 and Git Bash export /opt/devkitpro/... (or a rewrite of it) that a
 # Windows Python cannot run; fall back to the standard install.
 DEVKITARM = Path(os.environ.get('DEVKITARM', ''))
@@ -40,7 +40,7 @@ if not (DEVKITARM / 'bin').is_dir():
     DEVKITARM = Path('C:/devkitPro/devkitARM')
 GCC = DEVKITARM / 'bin' / 'arm-none-eabi-gcc'
 NM = DEVKITARM / 'bin' / 'arm-none-eabi-nm'
-# The port's flags for the 3DS (src/compat/common.mk), plus a bare link.
+# The port's flags for the 3DS (engine/src/compat/common.mk), plus a bare link.
 CFLAGS = ['-std=gnu99', '-fno-strict-aliasing', '-fno-short-enums', '-fsigned-char', '-fwrapv',
           '-fno-aggressive-loop-optimizations', '-fno-delete-null-pointer-checks', '-O2',
           '-march=armv6k', '-mtune=mpcore', '-mfpu=vfp', '-mfloat-abi=hard', '-mtp=soft',
@@ -52,7 +52,7 @@ HARNESS = ('main', 'memcpy', '__udivsi3', '__aeabi_uidiv', '__aeabi_uidivmod')
 
 
 def build(source, exe, mode, defines):
-    args = [str(GCC), *CFLAGS, '-I', str(ROOT / 'src/compat/nitro/include'),
+    args = [str(GCC), *CFLAGS, '-I', str(ROOT / 'engine/src/compat/nitro/include'),
             f'-DSOURCE="{Path(source).as_posix()}"', *mode, *[f'-D{d}' for d in defines],
             str(ROOT / 'tests/native/sound_chip_prog.c'), '-o', str(exe), '-lgcc']
     subprocess.run(args, check=True)

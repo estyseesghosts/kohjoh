@@ -132,7 +132,7 @@ started directly from Git Bash**. `--define` works either way.
 
 ### Legacy environment variables (from hgss-3ds)
 
-`hgss_game.py` and `src/compat/nitro/Makefile` still read these hgss-3ds
+`hgss_game.py` and `engine/src/compat/nitro/Makefile` still read these hgss-3ds
 variables. Set them inside the `-lc` shell, for example `HGSS_PROFILE=on
 python tools/game/hgss_game.py ...`. Each one is recorded in
 `build-info.txt` and appended to the build tag. Leave them unset for normal

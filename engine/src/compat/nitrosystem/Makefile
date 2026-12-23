@@ -147,7 +147,7 @@ clean:
 DEP_OBJECTS := $(NNS_OBJS) $(GEN)/nns_all_headers.o $(OUT)/test_nitrosystem.o
 DEP_FILES := $(DEP_OBJECTS:.o=.d)
 DEP_STAMP := $(OUT)/.header-deps-v1
-$(DEP_STAMP): $(firstword $(MAKEFILE_LIST)) $(ROOT)/src/compat/common.mk
+$(DEP_STAMP): $(firstword $(MAKEFILE_LIST)) $(ROOT)/engine/src/compat/common.mk
 	@mkdir -p $(dir $@)
 	@touch $@
 $(DEP_OBJECTS): $(DEP_STAMP)

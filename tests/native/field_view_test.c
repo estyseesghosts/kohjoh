@@ -1,6 +1,6 @@
 /* Field-mode activation, scene transitions and cache generation (Task 4/14).
- * Build: cc -I src -I src/runtime tests/native/field_view_test.c \
- *        src/runtime/kj_field_view.c -o field_view_test */
+ * Build: cc -I src -I engine/src/runtime tests/native/field_view_test.c \
+ *        engine/src/runtime/kj_field_view.c -o field_view_test */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

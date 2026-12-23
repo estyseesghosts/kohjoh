@@ -292,9 +292,9 @@ def main():
         exe = tmp / "save_backend_test.exe"
         args = [cc, "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra",
                 "-I", tmp.as_posix(),
-                "-I", (ROOT / "src/compat/nitro/src").as_posix(),
-                (ROOT / "src/compat/nitro/src/port_card.c").as_posix(),
-                (ROOT / "src/compat/nitro/src/port_save_import.c").as_posix(),
+                "-I", (ROOT / "engine/src/compat/nitro/src").as_posix(),
+                (ROOT / "engine/src/compat/nitro/src/port_card.c").as_posix(),
+                (ROOT / "engine/src/compat/nitro/src/port_save_import.c").as_posix(),
                 (tmp / "test.c").as_posix(),
                 "-o", exe.as_posix()]
         subprocess.run(args, cwd=ROOT, check=True)

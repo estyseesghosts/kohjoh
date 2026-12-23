@@ -42,7 +42,7 @@ void C3D_TexSetFilter(C3D_Tex *tex, GPU_TEXTURE_FILTER mag, GPU_TEXTURE_FILTER m
 
 def main():
     cc = os.environ.get("CC", "gcc")
-    source = (ROOT / "src/graphics/g3d/textures.c").as_posix()
+    source = (ROOT / "engine/src/graphics/g3d/textures.c").as_posix()
     with tempfile.TemporaryDirectory(prefix="kohjoh-tex-") as tmp:
         tmp = Path(tmp)
         (tmp / "3ds.h").write_text(THREE_DS_H)
@@ -58,11 +58,11 @@ def main():
                 *defines,
                 f'-DSOURCE="{source}"',
                 "-I", tmp.as_posix(),
-                "-I", (ROOT / "src").as_posix(),
-                "-I", (ROOT / "src/runtime").as_posix(),
-                "-I", (ROOT / "src/compat/nitro/include").as_posix(),
+                "-I", (ROOT / "engine/src").as_posix(),
+                "-I", (ROOT / "engine/src/runtime").as_posix(),
+                "-I", (ROOT / "engine/src/compat/nitro/include").as_posix(),
                 (ROOT / "tests/native/texture_cache_test.c").as_posix(),
-                (ROOT / "src/runtime/kj_vram_watch.c").as_posix(),
+                (ROOT / "engine/src/runtime/kj_vram_watch.c").as_posix(),
                 "-o", exe.as_posix(),
             ]
             subprocess.run(args, cwd=ROOT, check=True)

@@ -1,5 +1,5 @@
 /* Native projection tests for pixel-perfect.txt Task 3.
- * Build: cc -I src tests/native/world_view_test.c src/graphics/world_view.c \
+ * Build: cc -I src tests/native/world_view_test.c engine/src/graphics/world_view.c \
  *        -o world_view_test
  * Covers viewport centres, screen corners, negative coordinates, clipping,
  * screen rotation and non-fullscreen viewports. */

@@ -162,9 +162,9 @@ def main():
         harness.write_text(HARNESS, encoding="utf-8")
         exe = tmp / "renderer_diag_test.exe"
         subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-I", str(tmp),
-                        "-I", str(ROOT / "src"), "-I", str(ROOT / "src/graphics"),
+                        "-I", str(ROOT / "engine/src"), "-I", str(ROOT / "engine/src/graphics"),
                         harness.as_posix(),
-                        (ROOT / "src/graphics/renderer_diag.c").as_posix(),
+                        (ROOT / "engine/src/graphics/renderer_diag.c").as_posix(),
                         "-o", exe.as_posix()], check=True)
         subprocess.run([exe.as_posix()], check=True)
 

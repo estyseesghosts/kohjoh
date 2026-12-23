@@ -15,7 +15,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "src/graphics/g2d/g2d.c"
+SOURCE = ROOT / "engine/src/graphics/g2d/g2d.c"
 
 
 def function(source, signature):

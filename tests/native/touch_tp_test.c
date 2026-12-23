@@ -1,6 +1,6 @@
 /* Virtual touch panel pen-up semantics (issue #28).
  *
- * Compiles the real src/compat/nitro/src/port_tp.c against minimal SDK
+ * Compiles the real engine/src/compat/nitro/src/port_tp.c against minimal SDK
  * stubs, then feeds a pen-down / drag / pen-up / re-down trace through the
  * same calibration and validity filter HGSS uses (NitroSDK
  * TP_GetCalibratedPoint, then touchpad.c TouchOutput_CollectValid). A

@@ -14,7 +14,7 @@ import tempfile
 from string import Template
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "src/runtime/kj_g3.c"
+SOURCE = ROOT / "engine/src/runtime/kj_g3.c"
 
 HARNESS = Template(r"""
 #include $SOURCE
@@ -97,22 +97,22 @@ def main():
         (tmp / "nitro_port.h").write_text(
             "#include <stddef.h>\n#include <stdint.h>\nvoid NitroPort_Log(const char *, ...);\n",
             encoding="utf-8")
-        shutil.copy(ROOT / "src/compat/nitro/include/nitro_port_gx3d.h", tmp)
+        shutil.copy(ROOT / "engine/src/compat/nitro/include/nitro_port_gx3d.h", tmp)
         harness = tmp / "g3_lifecycle.c"
         harness.write_text(HARNESS, encoding="utf-8")
         exe = tmp / "g3_lifecycle.exe"
         common = [cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-fwrapv",
                   "-Wno-unused-function", "-Wno-unused-variable",
                   "-fno-strict-aliasing", "-DKJ_G3_CPU_LIGHTING", "-DKJ_G3_NO_CULL",
-                  "-DHGSS_PROFILE_OFF", "-I", str(tmp), "-I", str(ROOT / "src"),
-                  "-I", str(ROOT / "src/runtime"),
-                  "-I", str(ROOT / "src/compat/nitro/include"),
+                  "-DHGSS_PROFILE_OFF", "-I", str(tmp), "-I", str(ROOT / "engine/src"),
+                  "-I", str(ROOT / "engine/src/runtime"),
+                  "-I", str(ROOT / "engine/src/compat/nitro/include"),
                   str(ROOT / "tests/native/field_view_stubs.c"),
-                  str(ROOT / "src/runtime/kj_g3_matrix.c"),
-                  str(ROOT / "src/runtime/kj_g3_arena.c"),
-                  str(ROOT / "src/runtime/kj_g3_dl_store.c"),
-                  str(ROOT / "src/runtime/kj_g3_dl_trust.c"),
-                  str(ROOT / "src/runtime/kj_g3_vertex_reuse.c")]
+                  str(ROOT / "engine/src/runtime/kj_g3_matrix.c"),
+                  str(ROOT / "engine/src/runtime/kj_g3_arena.c"),
+                  str(ROOT / "engine/src/runtime/kj_g3_dl_store.c"),
+                  str(ROOT / "engine/src/runtime/kj_g3_dl_trust.c"),
+                  str(ROOT / "engine/src/runtime/kj_g3_vertex_reuse.c")]
         subprocess.run([*common, harness.as_posix(), "-o", exe.as_posix()], check=True)
         subprocess.run([exe.as_posix()], check=True)
 

@@ -15,8 +15,8 @@ import tempfile
 from string import Template
 
 ROOT = Path(__file__).resolve().parents[2]
-G2D = (ROOT / "src/graphics/g2d/g2d.c").read_text(encoding="utf-8")
-RETAINED = (ROOT / "src/graphics/g2d/g2d_retained.c").read_text(encoding="utf-8")
+G2D = (ROOT / "engine/src/graphics/g2d/g2d.c").read_text(encoding="utf-8")
+RETAINED = (ROOT / "engine/src/graphics/g2d/g2d_retained.c").read_text(encoding="utf-8")
 
 
 def function(source, signature):
@@ -209,7 +209,7 @@ def main():
         for label, defines in (("legacy", ["-DLEGACY"]), ("production", [])):
             exe = tmp / f"wrapped_map_{label}.exe"
             subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", *defines,
-                            "-I", (ROOT / "src").as_posix(), source.as_posix(), "-o", exe.as_posix()], check=True)
+                            "-I", (ROOT / "engine/src").as_posix(), source.as_posix(), "-o", exe.as_posix()], check=True)
             proc = subprocess.run([exe.as_posix()], text=True, capture_output=True)
             results[label] = (proc.returncode, proc.stdout + proc.stderr)
         if results["legacy"][0] == 0:

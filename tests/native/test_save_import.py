@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "src/compat/nitro/src/port_save_import.c"
+SOURCE = ROOT / "engine/src/compat/nitro/src/port_save_import.c"
 SIZE = 512 * 1024
 SNIP = b"|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:"
 COOKIE = b"|-DESMUME SAVE-|"

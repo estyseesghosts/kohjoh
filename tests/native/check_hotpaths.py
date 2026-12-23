@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tempfile
 
+from reference_tree import engine_prefix
+
 root = Path(__file__).resolve().parents[2]
 
 
@@ -38,11 +40,12 @@ def resolve_reference(spec):
 def verify_reference_runtime(ref):
     """The 'before' side needs the reference's own G3 sources and headers."""
     try:
-        names = run(["git", "ls-tree", "-r", "--name-only", ref, "--", "src/runtime"]).splitlines()
+        names = run(["git", "ls-tree", "-r", "--name-only", ref, "--",
+                     f"{engine_prefix(root, ref)}/runtime"]).splitlines()
     except subprocess.CalledProcessError as exc:
-        raise SystemExit(f"error: cannot read src/runtime from reference {ref!r}") from exc
+        raise SystemExit(f"error: cannot read engine/src/runtime from reference {ref!r}") from exc
     if not any(name.endswith("kj_g3.c") for name in names):
-        raise SystemExit(f"error: reference {ref!r} has no src/runtime/kj_g3.c")
+        raise SystemExit(f"error: reference {ref!r} has no engine/src/runtime/kj_g3.c")
 
 
 def require_equal(name, left, right):
@@ -88,31 +91,33 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     (tmp/'citro3d.h').write_text('#include <stdint.h>\nuint32_t C3D_FrameCounter(int);\n')
     (tmp/'nitro.h').write_text('#include <stdint.h>\ntypedef uint64_t u64; typedef uint32_t u32;\n')
     (tmp/'nitro_port.h').write_text('#include <stddef.h>\n#include <stdint.h>\nvoid NitroPort_Log(const char *, ...);\n')
-    shutil.copy(root/'src/compat/nitro/include/nitro_port_gx3d.h',tmp)
+    shutil.copy(root/'engine/src/compat/nitro/include/nitro_port_gx3d.h',tmp)
     # A "before" build must use the reference revision's private G3 sources and
     # headers too; otherwise a rename in a private header breaks the build
     # instead of a differential check (§17). tarfile reads git archive's bytes
     # directly, so this works on Windows as well as in the Linux CI container.
-    before_runtime = tmp/'before_tree'/'src'/'runtime'
-    # src/diagnostics rides along: kj_g3.c includes ../diagnostics/perf.h,
+    before_src = engine_prefix(root, reference_sha)
+    before_runtime = tmp/'before_tree'/before_src/'runtime'
+    # engine/src/diagnostics rides along: kj_g3.c includes ../diagnostics/perf.h,
     # which must resolve inside the reference tree, not the current one.
-    archive = subprocess.check_output(['git','archive',reference_sha,'src/runtime','src/diagnostics',
-                                       'src/compat/nitro/src'], cwd=root)
+    archive = subprocess.check_output(['git','archive',reference_sha,f'{before_src}/runtime',
+                                       f'{before_src}/diagnostics',
+                                       f'{before_src}/compat/nitro/src'], cwd=root)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(tmp/'before_tree')
-    common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'src','-I',root/'src/runtime','-I',root/'src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'src/runtime/kj_g3_matrix.c',root/'src/runtime/kj_g3_arena.c',root/'src/runtime/kj_g3_dl_store.c',root/'src/runtime/kj_g3_dl_trust.c',root/'src/runtime/kj_g3_vertex_reuse.c']
+    common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'engine/src','-I',root/'engine/src/runtime','-I',root/'engine/src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'engine/src/runtime/kj_g3_matrix.c',root/'engine/src/runtime/kj_g3_arena.c',root/'engine/src/runtime/kj_g3_dl_store.c',root/'engine/src/runtime/kj_g3_dl_trust.c',root/'engine/src/runtime/kj_g3_vertex_reuse.c']
     common_before=[]
     i=0
     while i < len(common):
         item=common[i]
-        if item == '-I' and common[i+1] == root/'src/runtime':
-            common_before += ['-I',before_runtime,'-I',root/'src']
+        if item == '-I' and common[i+1] == root/'engine/src/runtime':
+            common_before += ['-I',before_runtime,'-I',root/'engine/src']
             i += 2
             continue
-        if item == '-I' and common[i+1] == root/'src':
+        if item == '-I' and common[i+1] == root/'engine/src':
             i += 2
             continue
-        if isinstance(item,Path) and item.parent == root/'src/runtime' and item.suffix == '.c':
+        if isinstance(item,Path) and item.parent == root/'engine/src/runtime' and item.suffix == '.c':
             referenced = before_runtime/item.name
             if referenced.is_file():
                 common_before.append(referenced)
@@ -125,10 +130,11 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
         common_before.append(dl_source)
     # The reference mixer is compiled from a copy, with its own revision's
     # private headers.
-    sound_before=[*common,'-I',tmp/'before_tree'/'src/compat/nitro/src']
-    for name,path in [('sound','src/compat/nitro/src/port_sound_chip.c'),('g3','src/runtime/kj_g3.c')]:
+    sound_before=[*common,'-I',tmp/'before_tree'/before_src/'compat/nitro/src']
+    for name,path in [('sound','engine/src/compat/nitro/src/port_sound_chip.c'),('g3','engine/src/runtime/kj_g3.c')]:
         before=tmp/(name+'_before.c')
-        before.write_text(run(['git','show',f'{reference_sha}:{path}'])+'\n')
+        before.write_text(run(['git','show',
+                               f'{reference_sha}:{before_src}/{path.removeprefix("engine/src/")}'])+'\n')
         results=[]
         for variant,source in [('before',before),('after',root/path)]:
             exe=tmp/(name+'_'+variant+'.exe')
@@ -142,7 +148,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
             require_equal(f'{name} expected hash', a.expect_hash[1], results[1])
         print(f'PASS {name}: {results[0]}',flush=True)
     exe=tmp/'g3_verify.exe'
-    source=root/'src/runtime/kj_g3.c'
+    source=root/'engine/src/runtime/kj_g3.c'
     run([*common,'-DHGSS_PROFILE_OFF','-DKJ_DL_VERIFY',f'-DSOURCE="{source.as_posix()}"',root/'tests/native/g3_diff.c','-o',exe])
     assert run([exe])==results[1], 'cached/live geometry mismatch'
     print('PASS g3: live decode verification',flush=True)
@@ -156,7 +162,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     print('PASS g3: KJ_G3_PROFILE opcode-profile wrapper leaves output unchanged',flush=True)
     for fixture in ('matrix_diff', 'dl_dependencies_test'):
         hashes=[]
-        for variant,source in [('before',tmp/'g3_before.c'),('after',root/'src/runtime/kj_g3.c')]:
+        for variant,source in [('before',tmp/'g3_before.c'),('after',root/'engine/src/runtime/kj_g3.c')]:
             exe=tmp/(fixture+'_'+variant+'.exe')
             flags = common_before if variant == 'before' else common
             run([*flags,'-DHGSS_PROFILE_OFF',f'-DSOURCE="{source.as_posix()}"',root/f'tests/native/{fixture}.c','-o',exe])
@@ -165,7 +171,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
             assert hashes[0]==hashes[1], (fixture,hashes)
             print(f'PASS {fixture}: {hashes[1]}',flush=True)
         if fixture == 'dl_dependencies_test':
-            for variant,source in [('before',tmp/'g3_before.c'),('after',root/'src/runtime/kj_g3.c')]:
+            for variant,source in [('before',tmp/'g3_before.c'),('after',root/'engine/src/runtime/kj_g3.c')]:
                 exe=tmp/(fixture+'_uncached_'+variant+'.exe')
                 flags = common_before if variant == 'before' else common
                 run([*flags,'-DHGSS_PROFILE_OFF','-DKJ_DL_NO_CACHE',f'-DSOURCE="{source.as_posix()}"',root/f'tests/native/{fixture}.c','-o',exe])
@@ -174,7 +180,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
                 assert oracle==hashes[1], (fixture,variant,'uncached oracle differs',oracle,hashes[1])
             print(f'PASS {fixture}: cached output matches both uncached decoders',flush=True)
             exe=tmp/'dependencies_verify.exe'
-            source=root/'src/runtime/kj_g3.c'
+            source=root/'engine/src/runtime/kj_g3.c'
             run([*common,'-DHGSS_PROFILE_OFF','-DKJ_DL_VERIFY',f'-DSOURCE="{source.as_posix()}"',root/f'tests/native/{fixture}.c','-o',exe])
             assert run([exe])==hashes[1], 'lit-normal cache replay changed geometry'
             print('PASS lit-normal dependencies: replay/live verification',flush=True)
@@ -194,9 +200,9 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     plan_hash = None
     for variant, source, mode in [
         ('before', tmp/'g3_before.c', []),
-        ('cached', root/'src/runtime/kj_g3.c', ['-DTEST_COMMAND_PLAN']),
-        ('uncached', root/'src/runtime/kj_g3.c', ['-DKJ_DL_NO_CACHE']),
-        ('verify', root/'src/runtime/kj_g3.c', ['-DKJ_DL_VERIFY', '-DTEST_COMMAND_PLAN']),
+        ('cached', root/'engine/src/runtime/kj_g3.c', ['-DTEST_COMMAND_PLAN']),
+        ('uncached', root/'engine/src/runtime/kj_g3.c', ['-DKJ_DL_NO_CACHE']),
+        ('verify', root/'engine/src/runtime/kj_g3.c', ['-DKJ_DL_VERIFY', '-DTEST_COMMAND_PLAN']),
     ]:
         exe=tmp/'dl_plan_test.exe'
         flags = common_before if variant == 'before' else common
@@ -209,10 +215,10 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     lighting_hash = None
     for variant, source, mode in [
         ('original', tmp/'g3_before.c', ['-DKJ_G3_CPU_LIGHTING']),
-        ('CPU', root/'src/runtime/kj_g3.c', ['-DKJ_G3_CPU_LIGHTING']),
-        ('GPU', root/'src/runtime/kj_g3.c', []),
-        ('GPU uncached', root/'src/runtime/kj_g3.c', ['-DKJ_DL_NO_CACHE']),
-        ('GPU verify', root/'src/runtime/kj_g3.c', ['-DKJ_DL_VERIFY']),
+        ('CPU', root/'engine/src/runtime/kj_g3.c', ['-DKJ_G3_CPU_LIGHTING']),
+        ('GPU', root/'engine/src/runtime/kj_g3.c', []),
+        ('GPU uncached', root/'engine/src/runtime/kj_g3.c', ['-DKJ_DL_NO_CACHE']),
+        ('GPU verify', root/'engine/src/runtime/kj_g3.c', ['-DKJ_DL_VERIFY']),
     ]:
         exe=tmp/'g3_lighting_test.exe'
         base = common_before if variant == 'original' else common
@@ -254,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     assert len(set(texgen.values())) == 1, ('texgen source capture changed replayed texcoords', texgen)
     print(f"PASS texgen sources: {texgen['cached']}", flush=True)
     exe=tmp/'perf_test.exe'
-    run([*common,'-I',root/'src',root/'tests/native/perf_test.c','-o',exe])
+    run([*common,'-I',root/'engine/src',root/'tests/native/perf_test.c','-o',exe])
     print(run([exe]))
 
 print(run([sys.executable, root/'tests/native/pica_lighting_test.py']), flush=True)

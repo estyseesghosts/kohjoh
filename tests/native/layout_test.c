@@ -1,8 +1,8 @@
 /* Wide-layout segments (issue #16): each row kind alone, then the shipped
  * summary/party/trainer-card tables, against a column-by-column reference
  * of Unown's documented semantics (ss3ds_widelayouts.h header comment).
- * Build: cc -I src -I src/runtime tests/native/layout_test.c
- *        src/graphics/layout/layout.c src/runtime/kj_layouts.c */
+ * Build: cc -I src -I engine/src/runtime tests/native/layout_test.c
+ *        engine/src/graphics/layout/layout.c src/game/kj_layouts.c */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

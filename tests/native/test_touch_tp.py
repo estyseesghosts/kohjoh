@@ -75,7 +75,7 @@ def main():
             "-I", str(stub),
             "-I", str(ROOT / "src" / "compat" / "hgss" / "include"),
             str(ROOT / "tests" / "native" / "touch_tp_test.c"),
-            str(ROOT / "src" / "compat" / "nitro" / "src" / "port_tp.c"),
+            str(ROOT / "engine" / "src" / "compat" / "nitro" / "src" / "port_tp.c"),
             "-o", str(executable),
         ], check=True)
         subprocess.run([str(executable)], check=True)

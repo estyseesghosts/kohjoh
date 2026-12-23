@@ -464,7 +464,7 @@ clean:
 DEP_OBJECTS := $(SDK_OBJS) $(PORT_OBJS) $(ARM7_RAW)
 DEP_FILES := $(DEP_OBJECTS:.o=.d)
 DEP_STAMP := $(OUT)/.header-deps-v1
-$(DEP_STAMP): $(firstword $(MAKEFILE_LIST)) $(ROOT)/src/compat/common.mk
+$(DEP_STAMP): $(firstword $(MAKEFILE_LIST)) $(ROOT)/engine/src/compat/common.mk
 	@mkdir -p $(dir $@)
 	@touch $@
 $(DEP_OBJECTS): $(DEP_STAMP)

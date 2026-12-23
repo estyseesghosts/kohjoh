@@ -22,7 +22,7 @@ def f24(value):
 class Shader:
     def __init__(self):
         self.constants, self.aliases, self.labels, self.code = {}, {}, {}, []
-        source = ROOT / 'src/graphics/pica/shaders/g3d_lit.v.pica'
+        source = ROOT / 'engine/src/graphics/pica/shaders/g3d_lit.v.pica'
         for raw in source.read_text().splitlines():
             line = raw.split(';')[0].strip()
             if not line:

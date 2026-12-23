@@ -1,6 +1,6 @@
 /*
  * nitro_port_app.h: the application (OverlayManager) hooks the patched game
- * calls. kohjoh implements them in src/runtime/kj_screen.c, which turns the
+ * calls. kohjoh implements them in src/game/kj_screen.c, which turns the
  * running application into a stable screen ID for the renderer (issue #15).
  * Display only: nothing here touches game state or the save.
  */
