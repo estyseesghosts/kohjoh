@@ -198,7 +198,7 @@ rebaselined (two engines for the summed fill counters).
   decoded-sample cache and decoded live, samples decoded into it, entries
   evicted and invalidated (data or voice state differed), arena position,
   and verify mismatches (`HGSS_SND_VERIFY=1` builds; must stay 0).
-  Mixer correctness: `build/diagnosis/venv/Scripts/python.exe
+  Mixer correctness, in the pndse repository: `python
   tests/native/sound_arm.py [--reference REV]` (Unicorn; see its header)
   compares 1,000 full-chip register programs (also with an 8 KiB cache that
   evicts constantly) and an HGSS-like bench bit for bit, prints mixer
@@ -235,7 +235,8 @@ rebaselined (two engines for the summed fill counters).
 
 ## Native hot-path regression checks
 
-Inside the devkitPro MSYS2 shell, run `python tests/native/check_hotpaths.py`.
+The engine's tests live with the engine. In the pndse repository, run
+`python tests/native/run_host.py`, or only `python tests/native/check_hotpaths.py`.
 It compiles the current sound/geometry code and the `HEAD` versions with
 host GCC, compares output/state hashes for 100,000 randomized ADPCM programs
 and 2,000 synthetic geometry frames (split FIFO, cache hits, all primitives,
@@ -257,6 +258,9 @@ before treating its later windows as stationary Goldenrod measurements.
 State-only `[dltop]` replay hits now include command-layout reuse with live
 parameters: those hits still execute matrix/light/state commands and copy
 zero vertices. They are distinct from retained vertex-block replay.
+
+In this repository, `python tests/native/run_host.py` runs what tests kohjoh's own
+code, including the two below.
 
 Run `python tests/native/test_touch_tp.py` for the virtual touch panel's
 sample encoding. It compiles the real `engine/src/compat/nitro/src/port_tp.c` against

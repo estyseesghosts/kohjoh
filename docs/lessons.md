@@ -250,7 +250,7 @@ layer vendored from hgss-3ds. The work so far, in order:
 7. After touching a hot loop, check its size with `nm -S` (16 KiB I-cache).
    After large changes to hot code, renew `tools/game/hot_order.ld`.
 8. One Azahar harness at a time.
-9. After touching the sound mixer, run `tests/native/sound_arm.py`
+9. After touching the sound mixer, run pndse's `tests/native/sound_arm.py`
    (bit-exact against `HEAD`) and `tests/native/check_hotpaths.py` before
    building.
 10. Make zeroed state valid, and mutate each safety check once to confirm its
