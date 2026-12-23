@@ -18,7 +18,7 @@
  * compiler builtins (no libm symbol, no header dependency). Including the real
  * <math.h> as well is harmless: these are the same prototypes.
  *
- * tools/hgss_nitro.py force-includes this file by its absolute repo path for
+ * tools/game/hgss_nitro.py force-includes this file by its absolute repo path for
  * every port compile, so it is also picked up by the TUs that never include
  * anything themselves.
  */

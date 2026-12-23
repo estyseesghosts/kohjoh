@@ -2,7 +2,7 @@
 
 Nintendo's NitroSystem libraries compiled with GCC for PC and Nintendo 3DS.
 The build uses the **pinned, publicly decompiled NitroSystem sources** fetched
-by `tools/bootstrap.py`; source modifications are committed only as patches
+by `tools/game/bootstrap.py`; source modifications are committed only as patches
 under `patches/NitroSystem/`. No ROM or extracted game content is tracked.
 
 ## Architecture
@@ -38,7 +38,7 @@ in compiled objects to avoid duplicate external definitions.
 From the repository root:
 
 ```sh
-python tools/bootstrap.py --clean
+python tools/game/bootstrap.py --clean
 make -C 3ds_port/nitro
 make -C 3ds_port/nitrosystem
 

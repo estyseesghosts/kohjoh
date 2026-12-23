@@ -13,7 +13,7 @@
  * exist in libnitrosystem.a) never burden this link. Translated MWAS -> GAS
  * as in nns_data.c.
  *
- * Compiled into libnitro.a by tools/hgss_nitro.py (hgss/compat/src).
+ * Compiled into libnitro.a by tools/game/hgss_nitro.py (hgss/compat/src).
  */
 
 /* GAS spells the section and symbol types with @ on x86 and with % on ARM,

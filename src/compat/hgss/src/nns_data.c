@@ -5,7 +5,7 @@
  *
  * HGSS keeps NitroSystem's globals in assembly (lib/asm/nnsys_data.s,
  * nnsys_g2d_bss.s, nnsys_g3d_snd_bss.s, nnsys_snd_arc_strm_bss.s), which the
- * port's GCC build never assembles: tools/hgss_nitro.py compiles C sources
+ * port's GCC build never assembles: tools/game/hgss_nitro.py compiles C sources
  * only. This file embeds the BSS bodies verbatim as assembly (translated
  * MWAS -> GAS: `.public` -> `.global`, `.word` -> `.long` because x86 GAS
  * `.word` is 16-bit; `.include` and `.extern` lines dropped as unneeded),
@@ -27,7 +27,7 @@
  * gVramTransferTaskQueue in gfd_vram_transfer_manager.c) have no storage
  * here and resolve to the C definitions at link time.
  *
- * Compiled into libnitro.a by tools/hgss_nitro.py (hgss/compat/src), with
+ * Compiled into libnitro.a by tools/game/hgss_nitro.py (hgss/compat/src), with
  * the port's flags. test_nitrosystem links libnitro.a too, so one copy
  * serves both suites.
  */

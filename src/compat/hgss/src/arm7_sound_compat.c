@@ -3,7 +3,7 @@
  * ARM7 sound-engine data for the vendored port unit tests (3ds_port/nitro/tests/).
  *
  * HGSS's ARM7 sound driver is real C (sub/lib/src/sound_*.c, compiled with -DSDK_ARM7
- * by tools/hgss_nitro.py and renamed N7_* by the vendored nitro Makefile), but its
+ * by tools/game/hgss_nitro.py and renamed N7_* by the vendored nitro Makefile), but its
  * data object is MWAS assembly (sub/asm/sound_card_pad_data.s), which the port's GCC
  * build never assembles. This file defines the data symbols the nine ARM7 objects
  * reference, with the types their `extern` declarations use and the sizes and initial

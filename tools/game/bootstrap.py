@@ -6,8 +6,8 @@ NitroSDK and NitroSystem as separate meson subprojects; HGSS has them in-tree
 under lib/, so everything comes from one checkout.
 
 Usage:
-    python tools/bootstrap.py           # fetch (if needed) + apply patches
-    python tools/bootstrap.py --clean   # delete build/upstream and start over
+    python tools/game/bootstrap.py           # fetch (if needed) + apply patches
+    python tools/game/bootstrap.py --clean   # delete build/upstream and start over
 
 Result:
     build/upstream/   ctrl-cheeb-del/pokeheartgold at the commit in upstream.lock, then:

@@ -12,7 +12,7 @@
  * driver's sleep path reads it back (SND_BeginSleep / SND_EndSleep), and the
  * port's mixer does not sleep.
  *
- * Compiled by the Makefile's ARM7 rule (tools/hgss_nitro.py lists it in
+ * Compiled by the Makefile's ARM7 rule (tools/game/hgss_nitro.py lists it in
  * ARM7_SOUND_SRCS), so every global here is renamed to N7_*, matching the
  * renamed references in the driver's own objects.
  *

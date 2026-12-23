@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the four shipping variants, one at a time, and print their .3dsx paths.
 
-Usage (inside the devkitPro MSYS2 login shell, after tools/bootstrap.py):
+Usage (inside the devkitPro MSYS2 login shell, after tools/game/bootstrap.py):
 
     python tools/game/build_variants.py                # gold/silver x normal/prof
     python tools/game/build_variants.py --only gold-prof

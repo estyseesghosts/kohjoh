@@ -1,6 +1,6 @@
 # ASSET_BUILDER — deterministic, user-local ROM conversion for the 3DS
 
-**Status:** tool specification, not code. **Primary rule:** ship source/build tools, not Nintendo game content. Related: [FONT_RENDERER](FONT_RENDERER.md), [GPU_2D](GPU_2D.md), [GPU_3D](GPU_3D.md), [GPU_RESOURCES](GPU_RESOURCES.md).
+**Status:** tool specification, not code. **Primary rule:** ship source/build tools, not Nintendo game content. Related: [GPU_2D](GPU_2D.md), [GPU_3D](GPU_3D.md), [GPU_RESOURCES](GPU_RESOURCES.md).
 
 ## 1. Why a converter is a performance component
 

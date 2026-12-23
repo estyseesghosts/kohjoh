@@ -281,7 +281,7 @@ def map_section(indent, name, align, stype, flags):
 def load_overlay_ids(path):
     """Read `SDK_OVERLAY_<name>_ID = <n>;` lines into {name: n}.
 
-    The file is the ld script tools/game_overlays.py writes from main.lsf, so
+    The file is the ld script tools/game/game_overlays.py writes from main.lsf, so
     the numbers come from the same source of truth as the DS link order.
     """
     ids = {}
@@ -435,7 +435,7 @@ def build_parser():
                              "--cflags -m32 -march=armv6k")
     parser.add_argument("--overlay-ids", type=Path,
                         help="ld script with `SDK_OVERLAY_<name>_ID = <n>;` "
-                             "lines (tools/game_overlays.py's output). Each "
+                             "lines (tools/game/game_overlays.py's output). Each "
                              "overlay-ID reference is assembled as its number, "
                              "so the object carries no absolute relocation "
                              "that 3dsxtool would reject.")

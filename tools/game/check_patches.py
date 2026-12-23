@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail when a patch in patches/ has not been applied to build/upstream.
 
-`tools/bootstrap.py` applies every patch with `git am`, and stops at the first
+`tools/game/bootstrap.py` applies every patch with `git am`, and stops at the first
 one that does not apply. But the tree can also arrive some other way -- copied
 from another machine, restored from a backup, or patched by hand -- and then
 the build silently compiles pre-patch sources. That is not hypothetical: a
@@ -17,8 +17,8 @@ subject `git am` recorded for each patch (the patch's `Subject:` without the
 subjects in the tree's history. A subject that is not there is a patch that
 was never applied.
 
-    python3 tools/check_patches.py            # exit 1 when something is missing
-    python3 tools/check_patches.py --quiet    # only the exit status and stderr
+    python3 tools/game/check_patches.py            # exit 1 when something is missing
+    python3 tools/game/check_patches.py --quiet    # only the exit status and stderr
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def applied_subjects(upstream: Path) -> set[str]:
 def check(root: Path, quiet: bool = False) -> int:
     upstream = root / "build" / "upstream"
     if not upstream.is_dir():
-        print(f"{upstream} is missing: run python3 tools/bootstrap.py", file=sys.stderr)
+        print(f"{upstream} is missing: run python3 tools/game/bootstrap.py", file=sys.stderr)
         return 1
 
     applied = applied_subjects(upstream)
@@ -95,7 +95,7 @@ def check(root: Path, quiet: bool = False) -> int:
     if missing:
         print("\nbuild/upstream is missing patches. Apply them in order with:\n"
               "  git -C build/upstream am \"$PWD/<patch>\"\n"
-              "or start clean with: python3 tools/bootstrap.py --clean",
+              "or start clean with: python3 tools/game/bootstrap.py --clean",
               file=sys.stderr)
     return 1 if missing else 0
 

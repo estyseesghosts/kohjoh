@@ -105,7 +105,7 @@ The 3DS GPU is used by the later Stage 2 plumbing described below;
 the PC keeps the full Stage 1 reference rasterizer.
 
 ```sh
-python3 tools/bootstrap.py
+python3 tools/game/bootstrap.py
 make -C 3ds_port/nitro test
 ```
 
@@ -330,7 +330,7 @@ When the game first runs, these lines are the to-do list.
 ## Building and testing
 
 ```sh
-python tools/bootstrap.py         # fetches pokeplatinum, NitroSDK, NitroSystem
+python tools/game/bootstrap.py         # fetches pokeplatinum, NitroSDK, NitroSystem
 cd 3ds_port/nitro
 make                              # builds for PC and runs the tests
 make TARGET=3ds                   # builds libnitro.a for the 3DS (devkitARM)

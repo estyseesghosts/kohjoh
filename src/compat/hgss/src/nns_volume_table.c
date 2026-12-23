@@ -17,7 +17,7 @@
  * in SND_ExChannelMain (`volume <= -723`) could never be reached, so each note
  * sustained until the next key-on reused the channel.
  *
- * tools/hgss_game.py removes the empty section from the SDK data object for the
+ * tools/game/hgss_game.py removes the empty section from the SDK data object for the
  * port builds and this object supplies the table. The values are
  * SNDi_DecibelTable's (lib/NitroSDK/src/snd/SND_util.c, 0.1 dB units from
  * -72.3 dB at index 0 to 0 dB at index 127); tests/test_hgss_game.py

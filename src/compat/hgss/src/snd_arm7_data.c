@@ -22,7 +22,7 @@
  *   original) stays file-local, immediately after sWeakLockChannel, whose
  *   u32[2] view spans both words.
  *
- * Compiled with the Makefile's ARM7 rule (tools/hgss_nitro.py lists it in
+ * Compiled with the Makefile's ARM7 rule (tools/game/hgss_nitro.py lists it in
  * ARM7_SOUND_SRCS, not SDK_SRCS), so every global here is renamed to N7_*,
  * giving the ARM7 driver its own copies, exactly like the driver's code.
  */

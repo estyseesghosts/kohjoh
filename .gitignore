@@ -12,3 +12,5 @@ __pycache__/
 *.cia
 *.elf
 *.smdh
+# Exported chat sessions.
+/session-*.json

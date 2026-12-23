@@ -17,7 +17,7 @@
  * independent vectors (CRC/MD5/SHA-1 check values, rotation identities,
  * compression round-trips).
  *
- * Compiled into libnitro.a by tools/hgss_nitro.py (hgss/compat/src), with
+ * Compiled into libnitro.a by tools/game/hgss_nitro.py (hgss/compat/src), with
  * the port's flags (-m32 -malign-double, -fno-short-enums -fsigned-char
  * -fwrapv -fno-strict-aliasing).
  */

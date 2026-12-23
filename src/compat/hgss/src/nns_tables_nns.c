@@ -10,10 +10,10 @@
  * sbc callback tables, billboard state. Translated MWAS -> GAS as in
  * nns_data.c. Every function reference here (DoTransfer, Alloc/Free,
  * Allocator, CpuLoadOAM, DrawGlyph/Clear, NNSi_G3d, texmtxCalc) is defined
- * by the 94 C files under lib/NitroSystem/src that tools/hgss_nitro.py compiles
+ * by the 94 C files under lib/NitroSystem/src that tools/game/hgss_nitro.py compiles
  * alongside, so the references always resolve inside libnitrosystem.a.
  *
- * Compiled into libnitrosystem.a by tools/hgss_nitro.py (as
+ * Compiled into libnitrosystem.a by tools/game/hgss_nitro.py (as
  * hgss_nns_compat/nns_tables_nns.c), with the port's flags.
  */
 

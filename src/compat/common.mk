@@ -8,7 +8,7 @@
 #                the 3DS's 4-byte pointers) or 3ds (default: host)
 #   IS_HOST      yes for host and host32
 #   ROOT         repository root
-#   SDK, NNS     build/NitroSDK, build/NitroSystem (fetched by tools/bootstrap.py)
+#   SDK, NNS     build/NitroSDK, build/NitroSystem (fetched by tools/game/bootstrap.py)
 #   CC, AR, NM, OBJCOPY  the toolchain for TARGET
 #   PORT_CFLAGS  flags every file is compiled with
 #   SDK_INCLUDES include paths for NitroSDK (and the libnitro port headers)
@@ -26,7 +26,7 @@ NNS    := $(ROOT)/build/NitroSystem
 NITRO  := $(ROOT)/src/compat/nitro
 
 ifeq ($(wildcard $(SDK)/include/nitro.h),)
-$(error NitroSDK not found at $(SDK). Run: python tools/bootstrap.py)
+$(error NitroSDK not found at $(SDK). Run: python tools/game/bootstrap.py)
 endif
 
 # The same SDK configuration pokeplatinum builds with, minus the Metrowerks
@@ -64,8 +64,8 @@ PORT_CFLAGS := -std=gnu99 -fgnu89-inline -fno-strict-aliasing -fno-short-enums \
 # the instrumented (debug) tree; the release tree keeps the unsuffixed name.
 #
 # This makefile does not add -DHGSS_PROFILE_OFF. kohjoh's switch is driven by
-# HGSS_PROFILE through tools/hgss_nitro.py (profile_defines(), injected with
-# SDK_INCLUDES) and tools/hgss_game.py (app flags). Adding the define here as
+# HGSS_PROFILE through tools/game/hgss_nitro.py (profile_defines(), injected with
+# SDK_INCLUDES) and tools/game/hgss_game.py (app flags). Adding the define here as
 # well would duplicate it in release builds and, when PROFILE defaults to 0
 # under HGSS_PROFILE=on, contradict the profile build. build_libraries() passes
 # PROFILE from the same HGSS_PROFILE switch so the tree suffix agrees with the

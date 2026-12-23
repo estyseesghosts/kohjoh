@@ -27,7 +27,7 @@ build/upstream) so the port compiles exactly what the ROM links:
   LIB_SRC_SUBDIR plus lib/dsprot/src and lib/syscall/src, which build
   separately: dsprot through its overlay, syscall as -lsyscall).
 * --port-lib-sources: --lib-sources minus what the port does not compile
-  from HGSS sources: the SDK files tools/hgss_nitro.py lists as
+  from HGSS sources: the SDK files tools/game/hgss_nitro.py lists as
   port-replaced, the stubbed Wi-Fi/DWC/VCT/CPS/dsprot libraries, and the
   MSL_C files newlib replaces.
 * --overlay-map: for every object in main.lsf (Static main, Autoload ITCM,

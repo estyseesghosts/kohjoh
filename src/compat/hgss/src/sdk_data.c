@@ -4,7 +4,7 @@
  *
  * HGSS's SDK keeps these in assembly (lib/asm/nitro_sdk_data.s,
  * lib/NitroSDK/asm/fx_sincos.s, asm/middleware.s), which the port's GCC
- * build never assembles: tools/hgss_nitro.py compiles C sources only.
+ * build never assembles: tools/game/hgss_nitro.py compiles C sources only.
  * Every definition here is weak, mirroring sdk_standins.c: if the SDK patch
  * stack later provides the real symbol, the strong one wins at link time.
  *

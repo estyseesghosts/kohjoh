@@ -1,6 +1,6 @@
 # CORRECTNESS_MATRIX — test scenes, invariants and release gates
 
-**Status:** living acceptance specification; initial evidence status is **NOT YET VERIFIED**. This document does not claim the new renderer already passes any tests. Related: [FONT_RENDERER](FONT_RENDERER.md), [GPU_2D](GPU_2D.md), [GPU_3D](GPU_3D.md), [GPU_RESOURCES](GPU_RESOURCES.md), [FRAME_PIPELINE](FRAME_PIPELINE.md), [ASSET_BUILDER](ASSET_BUILDER.md).
+**Status:** living acceptance specification; initial evidence status is **NOT YET VERIFIED**. This document does not claim the new renderer already passes any tests. Related: [GPU_2D](GPU_2D.md), [GPU_3D](GPU_3D.md), [GPU_RESOURCES](GPU_RESOURCES.md), [FRAME_PIPELINE](FRAME_PIPELINE.md), [ASSET_BUILDER](ASSET_BUILDER.md).
 
 ## 1. Four distinct kinds of correctness
 

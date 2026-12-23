@@ -3,7 +3,7 @@
 Compatibility headers so the vendored `3ds_port/` (written against the
 ntrtwl NitroSDK that pokeplatinum-3ds builds) compiles against HGSS's SDK
 without editing `3ds_port/`. On the include path via
-`tools/hgss_nitro.py` (`-Ihgss/compat/include`, before the shimmed and flat
+`tools/game/hgss_nitro.py` (`-Ihgss/compat/include`, before the shimmed and flat
 SDK dirs) and `tools/port_compile_survey.py` (same order).
 
 Reference sources, in order of preference:
@@ -84,7 +84,7 @@ Two header kinds:
 | `nitro/fs/file.h` | wrapper | `#include_next` + ntrtwl `FS_GetPosition` inline (same struct) + `FS_End` declaration (body in `src/sdk_standins.c`) |
 | `nitro/ctrdg/common/ctrdg_common.h` | wrapper | `#include_next` + `CTRDG_IsExisting/IsAgbCartridge` declarations (bodies in the port's `ctrdg.c`) |
 
-## Sources (`src/`, compiled into `libnitro.a` by `tools/hgss_nitro.py`)
+## Sources (`src/`, compiled into `libnitro.a` by `tools/game/hgss_nitro.py`)
 
 | File | Contents |
 | --- | --- |

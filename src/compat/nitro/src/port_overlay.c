@@ -9,7 +9,7 @@
  *
  * In the port, every overlay's code is linked into the program and stays
  * there. What has to be kept is the fresh start: the game build gathers each
- * overlay's data into sections of its own (tools/game_overlays.py), and the
+ * overlay's data into sections of its own (tools/game/game_overlays.py), and the
  * program hands their bounds to NitroPort_SetOverlays. A copy of the initial
  * data is taken then; loading an overlay copies it back and clears the
  * zero-initialised part.
