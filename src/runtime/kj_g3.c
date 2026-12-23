@@ -24,6 +24,7 @@
 #include "kj_bytes.h"
 #include "kj_field_view.h"
 #include "kj_g3.h"
+#include "kj_g3_cull.h"
 #include "kj_g3_diag_internal.h"
 #include "kj_g3_dl_internal.h"
 #include "kj_g3_matrix.h"
@@ -2890,27 +2891,35 @@ static bool dl_append_block(const dl_entry *e, const dl_block *b, uint32_t *v_fi
 #endif
     const uint32_t v0 = fb->frame.vert_count;
     const uint32_t hi = (uint32_t)slot << 16;
-    const uint32_t *src = (const uint32_t *)(e->verts + b->first_vert);
-    uint32_t *dst = (uint32_t *)&fb->verts[v0];
-    for (uint32_t i = 0; i < b->nverts; ++i) {
-        if (s_capture_scene) {
-            dst[0] = src[0];
-            dst[1] = (src[1] & 0xFFFFu) | hi;
-            dst[2] = src[2];
-            dst[3] = src[3];
+    /* The counts are locals because the SDK's -fno-strict-aliasing makes
+     * every store below a possible write to *b: the compiler would reload
+     * them for each vertex and index. */
+    const uint32_t nverts = b->nverts, nidx = b->nidx;
+    if (s_capture_scene) {
+        const uint32_t *src = (const uint32_t *)(e->verts + b->first_vert);
+        const uint32_t *const src_end = src + nverts * 4u;
+        uint32_t *dst = (uint32_t *)&fb->verts[v0];
+        for (; src != src_end; src += 4, dst += 4) {
+            const uint32_t xy = src[0], z = src[1], rgba = src[2], st = src[3];
+            dst[0] = xy;
+            dst[1] = (z & 0xFFFFu) | hi;
+            dst[2] = rgba;
+            dst[3] = st;
         }
-        fb->vert_gmtx[v0 + i] = (uint16_t)gid;
-        src += 4;
-        dst += 4;
+    }
+    uint16_t *gmtx = &fb->vert_gmtx[v0];
+    for (uint16_t *const gmtx_end = gmtx + nverts; gmtx != gmtx_end; ++gmtx) {
+        *gmtx = (uint16_t)gid;
     }
     const uint16_t *si = e->idx + b->first_idx;
+    const uint16_t *const si_end = si + nidx;
     uint16_t *ix = fb->indices + fb->frame.index_count;
-    for (uint32_t i = 0; i < b->nidx; ++i) {
-        ix[i] = (uint16_t)(si[i] + v0);
+    while (si != si_end) {
+        *ix++ = (uint16_t)(*si++ + v0);
     }
-    fb->frame.vert_count = v0 + b->nverts;
-    fb->frame.index_count += b->nidx;
-    s_batch->index_count += b->nidx;
+    fb->frame.vert_count = v0 + nverts;
+    fb->frame.index_count += nidx;
+    s_batch->index_count += nidx;
     *v_first_out = v0;
 #ifndef HGSS_PROFILE_OFF
     if (s_coarse_sample) {
@@ -2945,7 +2954,7 @@ static uint32_t s_cull_tests, s_cull_blocks, s_cull_verts, s_cull_tris;
  * plane. Box/position/vector tests and every state command still execute,
  * so the game sees nothing different. */
 static uint32_t s_plane_version, s_plane_view_gen;
-static int64_t s_plane[4][4];
+static kj_g3_planes s_planes;
 
 static void cull_planes(void) {
     const kj_field_view_desc *v = kj_field_view_current();
@@ -2969,19 +2978,16 @@ static void cull_planes(void) {
     for (unsigned i = 0; i < 4; ++i) {
         const int64_t x = (int64_t)c->m[i][0] * 16, y = (int64_t)c->m[i][1] * 16;
         const int64_t wx = (int64_t)c->m[i][3] * kx, wy = (int64_t)c->m[i][3] * ky;
-        s_plane[0][i] = wx + x;
-        s_plane[1][i] = wx - x;
-        s_plane[2][i] = wy + y;
-        s_plane[3][i] = wy - y;
+        s_planes.wide[0][i] = wx + x;
+        s_planes.wide[1][i] = wx - x;
+        s_planes.wide[2][i] = wy + y;
+        s_planes.wide[3][i] = wy - y;
     }
+    kj_g3_planes_prepare(&s_planes);
     s_plane_version = s_clip_version;
     s_plane_view_gen = v->view_generation;
 }
 
-/* -1: the box is wholly outside one plane; 1: wholly inside all four;
- * 0: it straddles. Exact integer maxima/minima over the box's corners
- * (centre value plus or minus the absolute extent), doubled to stay
- * integral: the same answer as testing all eight corners. */
 static int box_visibility(const int16_t lo[3], const int16_t hi[3]) {
     /* Task 7 D: A/B switch for the visibility optimisation alone. Face
      * culling in the GPU path is unaffected by this switch. */
@@ -2992,20 +2998,7 @@ static int box_visibility(const int16_t lo[3], const int16_t hi[3]) {
 #ifndef HGSS_PROFILE_OFF
     ++s_cull_tests;
 #endif
-    const int32_t c0 = lo[0] + hi[0], c1 = lo[1] + hi[1], c2 = lo[2] + hi[2];
-    const int32_t e0 = hi[0] - lo[0], e1 = hi[1] - lo[1], e2 = hi[2] - lo[2];
-    bool inside = true;
-    for (unsigned p = 0; p < 4; ++p) {
-        const int64_t *a = s_plane[p];
-        const int64_t centre = a[0] * c0 + a[1] * c1 + a[2] * c2 + a[3] * (2 * KJ_G3_FX_ONE);
-        const int64_t extent = (a[0] < 0 ? -a[0] : a[0]) * e0 + (a[1] < 0 ? -a[1] : a[1]) * e1 +
-                               (a[2] < 0 ? -a[2] : a[2]) * e2;
-        if (centre + extent < 0) {
-            return -1;
-        }
-        inside = inside && centre - extent >= 0;
-    }
-    return inside ? 1 : 0;
+    return kj_g3_planes_classify(&s_planes, lo, hi);
 }
 
 #if defined(KJ_G3_REPLAY_DIAG) && defined(KJ_G3_CULL)
@@ -3156,14 +3149,14 @@ static void dl_replay_impl(dl_entry *e, const uint32_t *words, bool regen) {
 #endif
     /* Leading state run: an identical prefix restores its end state instead
      * of re-executing BEGIN/material/matrix setters through the dispatcher.
-     * dl_pure_mask proves the run is absolute setters only; the retained
-     * words are compared in full, so a changed command or parameter falls
-     * back to executing it and recapturing. */
+     * dl_pure_mask proves the run is absolute setters only. The caller has
+     * just compared the whole list with the retained words, or replaced them
+     * and cleared this snapshot (dl_drop_recording), so a nonzero mask means
+     * the prefix is unchanged. */
     uint32_t k = 0;
     {
         dl_state *st = e->snap;
-        const bool hit =
-            st != NULL && st->mask != 0 && kj_bytes_same(e->words, words, st->split * 4u);
+        const bool hit = st != NULL && st->mask != 0;
         if (hit) {
 #ifdef KJ_DL_VERIFY
             for (; k < e->nevents; ++k) {
