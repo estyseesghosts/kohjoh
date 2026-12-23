@@ -277,54 +277,94 @@ static void test_new_entry_requires_palette(void) {
 #ifndef HGSS_PROFILE_OFF
 /* The counter is logical bytes compared, not bytes copied or an estimate of
  * memcmp's early exits. Map all six slots so the expected totals are exact. */
+static void compressed_frame(void) {
+    next_frame();
+    assert(kj_tex_get(tex_param(5, 0, 0, 0), 0) != NULL);
+}
+
 static void test_palette_accounting(void) {
     setup();
+    fill_compressed();
     set_bank(5, true, 0x60000, 3, 2); /* palette slot 4 */
     set_bank(6, true, 0x80000, 3, 3); /* palette slot 5 */
-    next_frame();
+    compressed_frame();
     kj_tex_stats s;
     kj_tex_take_stats(&s); /* drain population without resetting the cache */
 
-    next_frame();
+    compressed_frame();
     kj_tex_take_stats(&s);
     assert(s.palette_bytes_compared == 6u * 0x4000u);
     assert(s.palette_bytes_copied == 0);
     assert(s.palette_generation_bumps == 0);
 
     for (int i = 0; i < 6; ++i) {
-        next_frame();
+        compressed_frame();
         kj_tex_take_stats(&s);
         assert(s.palette_bytes_compared == 6u * 0x4000u);
         assert(s.palette_generation_bumps == 0);
     }
 
     s_vram[0x40000] ^= 0x40; /* one mapped slot changes */
-    next_frame();
+    compressed_frame();
     kj_tex_take_stats(&s);
     assert(s.palette_bytes_compared == 6u * 0x4000u);
     assert(s.palette_bytes_copied == 0x4000u);
     assert(s.palette_generation_bumps == 1);
 
     s_in.banks[4].enabled = false; /* slots 0-3 unmapped, 4-5 still mapped */
-    next_frame();
+    compressed_frame();
     kj_tex_take_stats(&s);
     assert(s.palette_bytes_compared == 2u * 0x4000u);
     assert(s.palette_bytes_copied == 0);
     assert(s.palette_generation_bumps == 1);
 
     s_in.banks[4].enabled = true; /* initial snapshots, not comparisons */
-    next_frame();
+    compressed_frame();
     kj_tex_take_stats(&s);
     assert(s.palette_bytes_compared == 2u * 0x4000u);
     assert(s.palette_bytes_copied == 4u * 0x4000u);
     assert(s.palette_generation_bumps == 1);
 
-    next_frame();
+    compressed_frame();
     kj_tex_take_stats(&s);
     assert(s.palette_bytes_compared == 6u * 0x4000u);
     assert(s.palette_bytes_copied == 0);
     assert(s.palette_generation_bumps == 0);
     printf("PASS palette bytes compared/copied and generation bumps\n");
+}
+
+/* Frames whose textures carry their own palette shadow must not read palette
+ * memory wholesale, and a change made during them must still reach the next
+ * format-5 use. */
+static void test_palette_compare_is_on_demand(void) {
+    setup();
+    fill_compressed();
+    compressed_frame();
+    compressed_frame();
+    kj_tex_stats s;
+    kj_tex_take_stats(&s);
+
+    for (int i = 0; i < 3; ++i) {
+        next_frame();
+        assert(kj_tex_get(tex_param(3, 0, 0, 0), 0) != NULL);
+        s_vram[0x40000] ^= 0x1F;
+    }
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 0);
+    assert(s.palette_generation_bumps == 0);
+
+    compressed_frame();
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 4u * 0x4000u);
+    assert(s.palette_generation_bumps == 1);
+
+    /* Several format-5 uses in one frame share one comparison. */
+    compressed_frame();
+    assert(kj_tex_get(tex_param(5, 0, 0, 8), 0) != NULL);
+    assert(kj_tex_get(tex_param(5, 0, 0, 0), 0) != NULL);
+    kj_tex_take_stats(&s);
+    assert(s.palette_bytes_compared == 4u * 0x4000u);
+    printf("PASS palette memory is compared only for format-5 textures\n");
 }
 #endif
 
@@ -381,6 +421,7 @@ int main(void) {
     test_new_entry_requires_palette();
 #ifndef HGSS_PROFILE_OFF
     test_palette_accounting();
+    test_palette_compare_is_on_demand();
     test_format5_occupancy();
 #endif
     printf("PASS texture cache: all cases\n");

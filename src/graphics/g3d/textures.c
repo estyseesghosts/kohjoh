@@ -60,6 +60,7 @@ static const uint8_t *s_pal_slot[6];
 #define PAL_SLOT_BYTES 0x4000u
 #define PAL_SLOT_COUNT 6u
 static uint32_t s_pal_gen = 1;
+static bool s_pal_checked; /* the generation covers this frame */
 static uint8_t s_pal_snapshot[PAL_SLOT_COUNT][PAL_SLOT_BYTES];
 static bool s_pal_snapshot_valid[PAL_SLOT_COUNT];
 static uint8_t s_morton[64];
@@ -110,9 +111,16 @@ void kj_tex_exit(void) {
     }
 }
 
-/* Snapshot the mapped palette slots once per frame. A mapping change or a
- * content change bumps the generation; format-5 entries compare it. */
-static void palette_generation_update(void) {
+/* The generation of the mapped palette slots, for format-5 entries. The first
+ * call in a frame compares the slots with their snapshots; a mapping or
+ * content change since the last compared frame bumps it. It reads up to 96 KiB
+ * of VRAM and as much snapshot, so a frame without format-5 textures must not
+ * reach it. */
+static uint32_t palette_generation(void) {
+    if (s_pal_checked) {
+        return s_pal_gen;
+    }
+    s_pal_checked = true;
     bool changed = false;
 #ifndef HGSS_PROFILE_OFF
     uint32_t bytes_compared = 0;
@@ -158,6 +166,7 @@ static void palette_generation_update(void) {
         ++s_stats.palette_generation_bumps;
 #endif
     }
+    return s_pal_gen;
 }
 
 void kj_tex_begin_frame(const kj_frame_input *in) {
@@ -187,7 +196,7 @@ void kj_tex_begin_frame(const kj_frame_input *in) {
             s_pal_slot[SLOT[b[i].ofs & 3]] = lcdc + b[i].lcdc_offset;
         }
     }
-    palette_generation_update();
+    s_pal_checked = false;
 }
 
 /* True when every texture-VRAM chunk of [addr, addr+len) has a mapped slot.
@@ -556,7 +565,7 @@ static bool still_valid(tex_entry *e, const desc *d) {
     /* A compressed entry depends on palette bytes selected by its index
      * words; the per-frame generation is the exact, bounded stand-in for a
      * palette shadow. */
-    if (e->fmt == 5 && e->pal_gen != s_pal_gen) {
+    if (e->fmt == 5 && e->pal_gen != palette_generation()) {
         return false;
     }
     if (e->checked_frame == s_frame) {
@@ -641,7 +650,7 @@ C3D_Tex *kj_tex_get(uint32_t tex_param, uint32_t pltt_base) {
             s_last_hit = -1;
             return NULL;
         }
-        e->pal_gen = s_pal_gen;
+        e->pal_gen = e->fmt == 5 ? palette_generation() : 0;
 #ifndef HGSS_PROFILE_OFF
         ++s_stats.uploads;
 #endif
@@ -710,7 +719,7 @@ C3D_Tex *kj_tex_get(uint32_t tex_param, uint32_t pltt_base) {
     e->shadow_len = total;
     e->bytes = bytes;
     e->fmt = d.fmt;
-    e->pal_gen = s_pal_gen;
+    e->pal_gen = e->fmt == 5 ? palette_generation() : 0;
     e->last_frame = s_frame;
     e->checked_frame = s_frame;
     s_cache_bytes += bytes;
