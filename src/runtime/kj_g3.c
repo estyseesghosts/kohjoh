@@ -3703,7 +3703,9 @@ static uint32_t dl_vertex_bound(const dl_entry *e) {
 static uint32_t s_verify_logged;
 
 /* A hit decoded live: does the live output equal what replay would copy? */
-static void dl_verify(const dl_entry *e, const frame_buf *fb) {
+/* `regen`: a replay would compute the texture coordinates again from the
+ * current matrix (dl_key_hit_regen), so the recorded ones may differ. */
+static void dl_verify(const dl_entry *e, const frame_buf *fb, bool regen) {
     const uint32_t nv = fb->frame.vert_count - s_rec.v0, ni = fb->frame.index_count - s_rec.i0;
     const char *why = NULL;
     uint32_t at = 0;
@@ -3720,7 +3722,7 @@ static void dl_verify(const dl_entry *e, const frame_buf *fb) {
             const uint32_t *a = (const uint32_t *)&fb->verts[s_rec.v0 + i];
             const uint32_t *b = (const uint32_t *)&e->verts[i];
             if (a[0] != b[0] || (a[1] & 0xFFFFu) != (b[1] & 0xFFFFu) || a[2] != b[2] ||
-                a[3] != b[3]) {
+                (!regen && a[3] != b[3])) {
                 why = "vertex data";
                 at = i;
             }
@@ -4390,7 +4392,7 @@ static void fifo_words_impl(const uint32_t *words, size_t count) {
     }
 #ifdef KJ_DL_VERIFY
     if (verify) {
-        dl_verify(e, fb);
+        dl_verify(e, fb, regen);
         return;
     }
 #endif
