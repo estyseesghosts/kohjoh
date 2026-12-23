@@ -1263,6 +1263,8 @@ def link_command(cc: str, target: str, app_objects: list[Path],
                  "-Wl,--undefined=kj_game_main", "-Wl,--undefined=NitroMain",
                  # the DS side is 4-byte enums by design; no enum crosses the bridge
                  "-Wl,--no-enum-size-warning",
+                 # Short GPU commands (src/graphics/pica/gpu_commands.c).
+                 "-Wl,--wrap=GPUCMD_Add",
                  # Which hot functions share instruction cache sets
                  # (tools/layout/hot_order.py, which reads the map).
                  f"-Wl,--section-ordering-file={HOT_ORDER}",
