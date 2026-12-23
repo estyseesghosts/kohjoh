@@ -1,20 +1,20 @@
-From 6557b1e2b41cf5e85e0a85f2f1184003de76efe8 Mon Sep 17 00:00:00 2001
+From acb33c24cbca2c595d34b22c5ad84671713f8b8a Mon Sep 17 00:00:00 2001
 From: terezi <jules@foxtails.me>
 Date: Wed, 23 Dec 2026 13:20:14 -0500
 Subject: [PATCH] battle: draw backdrop behind the message box (SDK_PORT_3DS)
 
 The port shows the screen beside the message box, where the DS drew nothing
 but the box. The battle backdrop ends at tile row 19, so black showed there,
-and the box itself slid in black during the opening. Mirror a background's
-last rows downward when nothing is below them, and keep the box off the
-screen until it has its colours.
+and the box itself slid in black during the opening. Carry the backdrop on
+down behind the box, using the copy of its ground that the platforms are not
+painted into, and keep the box off the screen until it has its colours.
 ---
- include/battle/battle_main.h            |  5 ++
- src/battle/battle_022378C0.c            |  3 +
- src/battle/battle_anim_system.c         | 18 ++++++
- src/battle/battle_controller_opponent.c | 14 +++++
- src/battle/battle_main.c                | 84 +++++++++++++++++++++++++
- 5 files changed, 124 insertions(+)
+ include/battle/battle_main.h            |   5 ++
+ src/battle/battle_022378C0.c            |   3 +
+ src/battle/battle_anim_system.c         |  18 ++++
+ src/battle/battle_controller_opponent.c |  14 +++
+ src/battle/battle_main.c                | 112 ++++++++++++++++++++++++
+ 5 files changed, 152 insertions(+)
 
 diff --git a/include/battle/battle_main.h b/include/battle/battle_main.h
 index 6831a64..98ed842 100644
@@ -149,10 +149,10 @@ index 17cf81d..91ea216 100644
          break;
      }
 diff --git a/src/battle/battle_main.c b/src/battle/battle_main.c
-index c2d6746..3db3711 100644
+index d083ce8..caa69f3 100644
 --- a/src/battle/battle_main.c
 +++ b/src/battle/battle_main.c
-@@ -332,8 +332,15 @@ void Battle_BattleInit(OverlayManager *manager) {
+@@ -336,8 +336,15 @@ void Battle_BattleInit(OverlayManager *manager) {
      PaletteBlink_SetState(battleSystem->msgIcon, 1);
      battleSystem->drawGraphicsTask = (u32)SysTask_CreateOnMainQueue(Task_DrawBattleGraphics, battleSystem, 60000);
      battleSystem->criticalHpMusicTask = (u32)SysTask_CreateOnMainQueue(Task_UpdateCriticalHpMusic, battleSystem, 50000);
@@ -168,7 +168,7 @@ index c2d6746..3db3711 100644
      BattleSystem_SetupTextFlags(battleSystem);
      BagCursor_Battle_Init(BattleSystem_GetBagCursor(battleSystem));
      battleSystem->pokepicAnimManager = PokepicAnimManager_New(HEAP_ID_BATTLE, 4, FALSE);
-@@ -532,6 +539,9 @@ void Battle_InitBackgrounds(BattleSystem *battleSystem, BgConfig *bgConfig) {
+@@ -536,6 +543,9 @@ void Battle_InitBackgrounds(BattleSystem *battleSystem, BgConfig *bgConfig) {
      PaletteData_LoadNarc(battleSystem->palette, NARC_a_0_3_8, GetUserFrameGfx2PaletteMember(frame), HEAP_ID_BATTLE, PLTTBUF_MAIN_BG, 0x20, 0xA0);
      PaletteData_LoadNarc(battleSystem->palette, NARC_graphic_font, 8, HEAP_ID_BATTLE, PLTTBUF_MAIN_BG, 0x20, 0xB0);
      GfGfxLoader_LoadScrnData(NARC_a_0_0_7, 2, bgConfig, GF_BG_LYR_MAIN_3, 0, 0, TRUE, HEAP_ID_BATTLE);
@@ -178,7 +178,7 @@ index c2d6746..3db3711 100644
  
      GX_SetVisibleWnd(GX_WNDMASK_NONE);
      GXS_SetVisibleWnd(GX_WNDMASK_NONE);
-@@ -1077,6 +1087,80 @@ static void VBlankTask_ScrollBattleBackground(SysTask *task, void *data) {
+@@ -1086,6 +1096,108 @@ static void VBlankTask_ScrollBattleBackground(SysTask *task, void *data) {
      }
  }
  
@@ -186,6 +186,8 @@ index c2d6746..3db3711 100644
 +#define BG_SCREEN_SIZE_BYTES 0x800
 +#define BG_SCREEN_COLUMNS    32
 +#define BG_TILE_V_FLIP       0x0800
++#define BG_TILE_FLIPS        0x0C00
++#define BG_TILE_INDEX        0x03FF
 +/* Tile row 18 is line 144, the top of the message box. */
 +#define BG_BOX_FIRST_ROW     18
 +#define BG_BOX_LAST_END_ROW  20
@@ -203,9 +205,29 @@ index c2d6746..3db3711 100644
 +    return TRUE;
 +}
 +
++/* Whether a row is one whole row of the tile sheet, upside down, with at least
++ * `above` more rows above it in the sheet. */
++static BOOL BattleBg_RowIsFlippedSheetRow(const u16 *row, int above) {
++    int first = row[0] & BG_TILE_INDEX;
++    int column;
++
++    if (first < above * BG_SCREEN_COLUMNS) {
++        return FALSE;
++    }
++    for (column = 0; column < BG_SCREEN_COLUMNS; column++) {
++        if ((row[column] & (BG_TILE_INDEX | BG_TILE_FLIPS)) != ((first + column) | BG_TILE_V_FLIP)) {
++            return FALSE;
++        }
++    }
++    return TRUE;
++}
++
 +/* Battle backgrounds stop behind the message box, where the DS never showed
-+ * them. The port does: mirror the last rows downward. A screen is left alone
-+ * unless its art ends in rows 18-20 with nothing below it down to row 27.
++ * them. The port does. The usual background ends in an upside-down row of a
++ * spare copy of its ground, so carry on up that copy: the game paints the
++ * platforms into the other copy, and mirroring that would show them twice.
++ * Anything else has its last rows mirrored. A screen is left alone unless its
++ * art ends in rows 18-20 with nothing below it down to row 27.
 + * Rows from 18 on are all behind the box on the DS. */
 +void BattleBg_ContinueBelowScreen(BgConfig *bgConfig, GFBgLayer layer) {
 +    u16 *map = GetBgTilemapBuffer(bgConfig, layer);
@@ -222,6 +244,7 @@ index c2d6746..3db3711 100644
 +        int end = BG_BOX_FIRST_ROW;
 +        int row;
 +        int column;
++        BOOL spare;
 +
 +        while (end <= BG_BOX_LAST_END_ROW && !BattleBg_RowIsEmpty(screen, end)) {
 +            end++;
@@ -234,11 +257,16 @@ index c2d6746..3db3711 100644
 +        if (row < BG_FILL_END_ROW) {
 +            continue;
 +        }
++        spare = BattleBg_RowIsFlippedSheetRow(&screen[(end - 1) * BG_SCREEN_COLUMNS], BG_FILL_END_ROW - end);
 +        for (row = end; row < BG_FILL_END_ROW; row++) {
-+            const u16 *source = &screen[(2 * end - 1 - row) * BG_SCREEN_COLUMNS];
-+
 +            for (column = 0; column < BG_SCREEN_COLUMNS; column++) {
-+                screen[row * BG_SCREEN_COLUMNS + column] = source[column] ^ BG_TILE_V_FLIP;
++                u16 *tile = &screen[row * BG_SCREEN_COLUMNS + column];
++
++                if (spare) {
++                    *tile = tile[-BG_SCREEN_COLUMNS] - BG_SCREEN_COLUMNS;
++                } else {
++                    *tile = screen[(2 * end - 1 - row) * BG_SCREEN_COLUMNS + column] ^ BG_TILE_V_FLIP;
++                }
 +            }
 +        }
 +        changed = TRUE;
