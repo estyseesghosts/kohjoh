@@ -20,7 +20,13 @@ def git_build_info() -> tuple[str, str, bool, str]:
     build/upstream checkout -- is the source of truth. Any git failure
     (missing binary, no repo, odd container) yields "unknown", never an
     exception: identity is diagnostic, not load-bearing.
+
+    KJ_BUILD_SHA, a full SHA, takes git's place: a build container's git can
+    be too old to read the checkout. It is taken as a clean tree.
     """
+    given = os.environ.get("KJ_BUILD_SHA", "")
+    if given:
+        return (given[:7], given, False, "")
     try:
         full = subprocess.run(["git", "rev-parse", "HEAD"],
                               cwd=hgss_toolchain.REPO,
