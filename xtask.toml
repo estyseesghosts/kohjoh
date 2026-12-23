@@ -7,6 +7,8 @@ line_limit = 1500
 checks = ["line-limit", "fmt", "unbraced", "own-header", "headers", "guards", "forbidden", "engine-pin"]
 
 [check_exclude]
+# These extend the SDK header of the same name, which bootstrap.py fetches.
+headers = ["src/compat/hgss/include"]
 # Adapted SDK headers and transcribed tables: kept in the layout of their
 # sources, to compare against them.
 fmt = [
@@ -23,3 +25,8 @@ fmt = [
 [tests.host]
 command = ["python", "tests/native/run_host.py"]
 requires = ["cc"]
+
+# The engine's pack reader against this port's pack writer.
+[tests.pack]
+command = ["make", "-C", "engine/src/compat/pak", "test", "TARGET=host", "OUT=../../../../build/pack-test"]
+requires = ["cc", "make"]
