@@ -123,6 +123,7 @@ log ends with `packaged ... .3dsx` and has no `error:` or
 | `KJ_DL_NO_CACHE` | turns off the display-list cache (on by default: replays recorded vertex blocks; state commands still run) | A/B and bisects |
 | `KJ_DL_VERIFY` | with the cache on: decode hits live and compare with the recording (`[dlverify] MISMATCH`), plus `[dlwhy]`/`[dlcov]` coverage lines | diagnostic |
 | `KJ_SND_INTERPOLATE` | linear interpolation between sound samples (smoother, an enhancement); default holds samples as the DS mixer does, about 6 fewer ARM11 instructions per channel and output frame | audio option |
+| `NITRO_SOUND_EXACT_MIX` | mix with a truncating division for volume, shift and pan (the old arithmetic) instead of one gain per side; the sound differs by rounding only | A/B |
 | `KJ_SND_DSP_FLUSH_IPC` | flush audio wave buffers with `DSP_FlushDataCache` (IPC) instead of `svcFlushProcessDataCache` (A/B only) | diagnostic |
 
 Always pass these as `--define`. An inline variable such as `FOO=1 python ...`

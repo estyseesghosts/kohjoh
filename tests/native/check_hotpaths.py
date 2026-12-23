@@ -96,7 +96,8 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     before_runtime = tmp/'before_tree'/'src'/'runtime'
     # src/diagnostics rides along: kj_g3.c includes ../diagnostics/perf.h,
     # which must resolve inside the reference tree, not the current one.
-    archive = subprocess.check_output(['git','archive',reference_sha,'src/runtime','src/diagnostics'], cwd=root)
+    archive = subprocess.check_output(['git','archive',reference_sha,'src/runtime','src/diagnostics',
+                                       'src/compat/nitro/src'], cwd=root)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(tmp/'before_tree')
     common=[a.cc,'-O2','-fwrapv','-fno-strict-aliasing','-DKJ_G3_CPU_LIGHTING','-DKJ_G3_NO_CULL','-I',tmp,'-I',root/'src','-I',root/'src/runtime','-I',root/'src/compat/nitro/include',root/'tests/native/field_view_stubs.c',root/'src/runtime/kj_g3_matrix.c',root/'src/runtime/kj_g3_arena.c',root/'src/runtime/kj_g3_dl_store.c',root/'src/runtime/kj_g3_dl_trust.c']
@@ -122,13 +123,18 @@ with tempfile.TemporaryDirectory(prefix='kohjoh-test-') as tmp:
     dl_source = before_runtime/'kj_g3_dl.c'
     if dl_source.is_file():
         common_before.append(dl_source)
+    # The reference mixer is compiled from a copy, with its own revision's
+    # private headers.
+    sound_before=[*common,'-I',tmp/'before_tree'/'src/compat/nitro/src']
     for name,path in [('sound','src/compat/nitro/src/port_sound_chip.c'),('g3','src/runtime/kj_g3.c')]:
         before=tmp/(name+'_before.c')
         before.write_text(run(['git','show',f'{reference_sha}:{path}'])+'\n')
         results=[]
         for variant,source in [('before',before),('after',root/path)]:
             exe=tmp/(name+'_'+variant+'.exe')
-            flags = common_before if variant == 'before' and name == 'g3' else common
+            flags = common
+            if variant == 'before':
+                flags = common_before if name == 'g3' else sound_before
             run([*flags,'-DHGSS_PROFILE_OFF',f'-DSOURCE="{source.as_posix()}"',root/f'tests/native/{name}_diff.c','-o',exe])
             results.append(run([exe]))
         require_equal(name, results[0], results[1])

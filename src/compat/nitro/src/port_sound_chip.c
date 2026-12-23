@@ -8,6 +8,7 @@
  * without modification to their command logic.
  */
 #include <nitro_port_sound_chip.h>
+#include "port_sound_gain.h"
 #include <limits.h>
 #include <stdint.h>
 #include <string.h>
@@ -1108,6 +1109,15 @@ static int cache_bytes_match(const AdpcmEntry *e, const uint8_t *source, uint32_
     const uint32_t to = 4u + last / 2u + 1u;
     const uint8_t *copy = cache_bytes(e);
 
+    for (; at + 16u <= to; at += 16u) {
+        const uint32_t *a = (const uint32_t *)(const void *)(source + at);
+        const uint32_t *b = (const uint32_t *)(const void *)(copy + at);
+        const uint32_t a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
+
+        if (((a0 ^ b[0]) | (a1 ^ b[1]) | (a2 ^ b[2]) | (a3 ^ b[3])) != 0u) {
+            return 0;
+        }
+    }
     for (; at + 4u <= to; at += 4u) {
         if (*(const uint32_t *)(const void *)(source + at) !=
             *(const uint32_t *)(const void *)(copy + at)) {
@@ -1591,6 +1601,80 @@ static void mix_block(Channel *c, int32_t *L, int32_t *R, int32_t *values, size_
     mix_block_other(c, L, R, values, frames);
 }
 
+#ifndef NITRO_SOUND_EXACT_MIX
+/*
+ * The ordinary path (see NitroSound_Mix): channels add into interleaved
+ * left/right sums with MIX_FRACTION_BITS (port_sound_gain.h).
+ */
+
+/* Held ADPCM samples from the run straight into the sums. Each output frame
+ * plays the sample its phase is on. Out of line: inlined, its eleven live
+ * values compete with the caller's and spill to the stack in the loop. */
+static __attribute__((noinline)) void run_mix_held(Channel *c, const int16_t *run, int32_t *mix, size_t frames,
+                         int32_t gainL, int32_t gainR)
+{
+    const uint32_t stepWhole = (uint32_t)(c->step >> 32);
+    const uint32_t stepFrac = (uint32_t)c->step;
+    uint32_t frac = (uint32_t)c->v->phase;
+    const int16_t *at = run + 1;
+    const int32_t *const end = mix + 2u * frames;
+
+    while (mix != end) {
+        const int16_t sample = *at;
+        const uint32_t next = frac + stepFrac;
+        const int32_t left = mix_accumulate(mix[0], gainL, sample);
+        const int32_t right = mix_accumulate(mix[1], gainR, sample);
+
+        at += stepWhole + (next < frac ? 1u : 0u);
+        frac = next;
+        mix[0] = left;
+        mix[1] = right;
+        mix += 2;
+    }
+}
+
+/* Every other channel: the exact arithmetic, added at the sums' scale. */
+static __attribute__((noinline)) void mix_ordinary_other(Channel *c, int32_t *mix, size_t frames)
+{
+    int32_t left[MIX_BLOCK], right[MIX_BLOCK];
+    size_t i;
+
+    memset(left, 0, frames * sizeof(int32_t));
+    memset(right, 0, frames * sizeof(int32_t));
+    mix_block(c, left, right, NULL, frames);
+    for (i = 0; i < frames; ++i) {
+        mix[2u * i] += left[i] * (int32_t)(1u << MIX_FRACTION_BITS);
+        mix[2u * i + 1u] += right[i] * (int32_t)(1u << MIX_FRACTION_BITS);
+    }
+}
+
+static __attribute__((noinline)) void mix_ordinary(Channel *c, int32_t *mix, size_t frames)
+{
+    NitroSoundVoice *v = c->v;
+
+    /* The same preconditions as mix_block's ADPCM branch. */
+    if (c->format == 2u && !c->interpolate && c->source && c->nSamples &&
+        (v->phase >> 32) == 0u && (c->step >> 32) < 2048u) {
+        const uint64_t end = v->phase + (uint64_t)frames * c->step;
+        const uint32_t count = (uint32_t)(end >> 32);
+        int16_t run[RUN_MAX];
+
+        if ((end >> 32) <= RUN_MAX - 2u && adpcm_run(c, run, count)) {
+            const int32_t gainL = mix_gain(c->volume, 127 - c->pan, c->shift);
+            const int32_t gainR = mix_gain(c->volume, c->pan, c->shift);
+
+            if ((gainL | gainR) != 0) {
+                run_mix_held(c, run, mix, frames, gainL, gainR);
+            }
+            v->phase = (uint32_t)end;
+            v->lastSample = run[count];
+            return;
+        }
+    }
+    mix_ordinary_other(c, mix, frames);
+}
+#endif
+
 /*
  * A capture's settings for one NitroSound_Mix call. Within a call only the
  * capture itself writes its registers (a one-shot clears its enable bit),
@@ -1703,6 +1787,7 @@ static inline uint32_t pack_stereo(int32_t left, int32_t right)
 #endif
 }
 
+#ifdef NITRO_SOUND_EXACT_MIX
 static void output_block(int16_t *stereo, const int32_t *L, const int32_t *R, size_t frames,
                          int32_t masterVolume, unsigned shift)
 {
@@ -1722,6 +1807,31 @@ static void output_block(int16_t *stereo, const int32_t *L, const int32_t *R, si
         out[i] = pack_stereo(left, right);
     }
 }
+
+#else
+/* The ordinary path's output stage: output_block from interleaved sums. */
+static void output_ordinary(int16_t *stereo, const int32_t *mix, size_t frames,
+                            int32_t masterVolume, unsigned shift)
+{
+    uint32_t *out = (uint32_t *)(void *)stereo;
+    size_t i;
+
+    if (masterVolume == 127) {
+        const unsigned down = MIX_FRACTION_BITS + shift;
+
+        for (i = 0; i < frames; ++i) {
+            out[i] = pack_stereo(sat16(mix[2u * i] >> down), sat16(mix[2u * i + 1u] >> down));
+        }
+        return;
+    }
+    for (i = 0; i < frames; ++i) {
+        const int32_t left = (mix[2u * i] >> MIX_FRACTION_BITS) * masterVolume;
+        const int32_t right = (mix[2u * i + 1u] >> MIX_FRACTION_BITS) * masterVolume;
+
+        out[i] = pack_stereo(sat16((left / 127) >> shift), sat16((right / 127) >> shift));
+    }
+}
+#endif
 
 void NitroSound_Reset(NitroSoundChip *chip, uint32_t outputRate)
 {
@@ -1863,6 +1973,33 @@ void NitroSound_Mix(NitroSoundChip *chip, int16_t *stereo, size_t frames)
         enum { BLOCK = MIX_BLOCK };
         size_t at;
 
+#ifndef NITRO_SOUND_EXACT_MIX
+        for (at = 0; at < frames && ordinary; at += BLOCK) {
+            int32_t mix[2u * BLOCK] __attribute__((aligned(8)));
+            const size_t n = frames - at < BLOCK ? frames - at : BLOCK;
+
+            stageStart = PROF_NOW();
+            memset(mix, 0, 2u * n * sizeof(int32_t));
+            PROF_ADD(NITRO_SOUND_STAGE_CLEAR, stageStart);
+            stageStart = PROF_NOW();
+            for (k = 0; k < count; ++k) {
+                Channel *c = &channels[k];
+
+                if (c->v->running) {
+                    mix_ordinary(c, mix, n);
+                }
+            }
+            PROF_ADD(NITRO_SOUND_STAGE_CHANNELS, stageStart);
+            stageStart = PROF_NOW();
+            if (control & 128u) {
+                output_ordinary(stereo + 2u * at, mix, n, masterVolume, outShift);
+            } else {
+                memset(stereo + 2u * at, 0, n * 4u);
+            }
+            PROF_ADD(NITRO_SOUND_STAGE_OUTPUT, stageStart);
+        }
+#else
+        /* A/B and tests: the ordinary path with a division per step. */
         for (at = 0; at < frames && ordinary; at += BLOCK) {
             int32_t mixL[BLOCK], mixR[BLOCK];
             const size_t n = frames - at < BLOCK ? frames - at : BLOCK;
@@ -1888,6 +2025,7 @@ void NitroSound_Mix(NitroSoundChip *chip, int16_t *stereo, size_t frames)
             }
             PROF_ADD(NITRO_SOUND_STAGE_OUTPUT, stageStart);
         }
+#endif
         for (at = 0; at < frames && !ordinary; at += BLOCK) {
             int32_t mixL[BLOCK], mixR[BLOCK], ch1L[BLOCK], ch1R[BLOCK], ch3L[BLOCK], ch3R[BLOCK];
             int32_t value0[BLOCK], value2[BLOCK];   /* channels 0 and 2, for captures */
