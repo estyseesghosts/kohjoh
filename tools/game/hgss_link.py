@@ -62,8 +62,9 @@ def link_command(options: hgss_target.BuildOptions, cc: str, target: str,
                  "-Wl,--undefined=kj_game_main", "-Wl,--undefined=NitroMain",
                  # the DS side is 4-byte enums by design; no enum crosses the bridge
                  "-Wl,--no-enum-size-warning",
-                 # Short GPU commands (engine/src/graphics/pica/gpu_commands.c).
-                 "-Wl,--wrap=GPUCMD_Add",
+                 # Short GPU commands and uniform uploads
+                 # (engine/src/graphics/pica/gpu_commands.c, gpu_uniforms.c).
+                 "-Wl,--wrap=GPUCMD_Add", "-Wl,--wrap=C3D_UpdateUniforms",
                  # Which hot functions share instruction cache sets
                  # (engine/tools/layout/hot_order.py, which reads the map).
                  f"-Wl,--section-ordering-file={HOT_ORDER}",

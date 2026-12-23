@@ -12,6 +12,9 @@ The field's box tests are answered in one engine call instead of eight sends
 (patches 0310, 0311 and 2016). In the cache model, Goldenrod costs about 7%
 fewer instructions and 8% fewer instruction-cache misses per picture. The
 pictures of the south route and of a battle are identical in LOTUS.
+The hot code order was retrained on
+the result: about 11% fewer instruction-cache misses per picture in the model,
+measured on whole runs of the rebuilt program. The search's own replay said 20%.
 **O3DS_UNTESTED**: the model ranks changes, it does not time them.
 
 2026-12-07: hot-path defects 1–10 executed from `kohjoh-hot-path-00.md`
