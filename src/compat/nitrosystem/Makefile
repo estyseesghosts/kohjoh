@@ -14,7 +14,7 @@
 
 include ../common.mk
 
-OUT := build/$(TARGET)
+OUT := build/$(TARGET)$(BUILD_SUFFIX)
 
 ifeq ($(wildcard $(NNS)/include/nnsys.h),)
 $(error NitroSystem not found at $(NNS). Run: python tools/bootstrap.py)
@@ -72,7 +72,7 @@ NNS_SRCS := $(FND_SRCS:%=fnd/src/%) $(G2D_SRCS:%=g2d/src/%) \
 NNS_OBJS := $(NNS_SRCS:%.c=$(OUT)/nns/%.o)
 GEN      := $(OUT)/gen
 LIB      := $(OUT)/libnitrosystem.a
-LIBNITRO := $(NITRO)/build/$(TARGET)/libnitro.a
+LIBNITRO := $(NITRO)/build/$(TARGET)$(BUILD_SUFFIX)/libnitro.a
 
 # --- Flags -----------------------------------------------------------------
 
@@ -94,7 +94,7 @@ lib: $(LIB)
 # libnitro is built by its own Makefile (it also generates a header the
 # SDK includes, so it has to come first).
 libnitro:
-	@$(MAKE) --no-print-directory -C $(NITRO) TARGET=$(TARGET) lib
+	@$(MAKE) --no-print-directory -C $(NITRO) TARGET=$(TARGET) PROFILE=$(PROFILE) lib
 
 $(LIBNITRO): libnitro
 
@@ -106,7 +106,7 @@ $(GEN)/nns_all_headers.c: $(NNS_HEADERS) $(ROOT)/tools/game/nns_inline_symbols.p
 	@python3 $(ROOT)/tools/game/nns_inline_symbols.py $@
 
 $(GEN)/nns_all_headers.o: $(GEN)/nns_all_headers.c | libnitro
-	@$(CC) $(CFLAGS) -c $< -o $@
+	@MSYS2_ARG_CONV_EXCL="$(MSYS2_ARG_CONV_EXCL);-MQ" $(CC) $(CFLAGS) -MMD -MP -MQ"$@" -c $< -o $@
 
 # Replaced only when the list changes: every object of NitroSystem and the
 # game depends on it, so a rewrite with the same names would rebuild them all.
@@ -118,7 +118,7 @@ $(NNS_INLINE_SYMS): $(GEN)/nns_all_headers.o
 $(OUT)/nns/%.o: $(NNS)/libraries/%.c $(NNS_INLINE_SYMS) | libnitro
 	@mkdir -p $(dir $@)
 	@echo "  CC  $(notdir $<)"
-	@$(CC) $(CFLAGS) -c $< -o $@
+	@MSYS2_ARG_CONV_EXCL="$(MSYS2_ARG_CONV_EXCL);-MQ" $(CC) $(CFLAGS) -MMD -MP -MQ"$@" -c $< -o $@
 	@$(WEAKEN_NNS_INLINE)
 
 $(LIB): $(NNS_OBJS)
@@ -130,7 +130,7 @@ $(LIB): $(NNS_OBJS)
 TEST_BIN := $(OUT)/test_nitrosystem
 
 $(OUT)/test_nitrosystem.o: tests/test_nitrosystem.c $(NNS_INLINE_SYMS)
-	$(CC) $(CFLAGS) -c $< -o $@
+	MSYS2_ARG_CONV_EXCL="$(MSYS2_ARG_CONV_EXCL);-MQ" $(CC) $(CFLAGS) -MMD -MP -MQ"$@" -c $< -o $@
 	@$(WEAKEN_NNS_INLINE)
 
 $(TEST_BIN): $(OUT)/test_nitrosystem.o $(LIB) $(LIBNITRO)
@@ -142,3 +142,16 @@ test: $(TEST_BIN)
 
 clean:
 	rm -rf build
+
+# Rebuild pre-dependency objects once; recover a missing dependency file later.
+DEP_OBJECTS := $(NNS_OBJS) $(GEN)/nns_all_headers.o $(OUT)/test_nitrosystem.o
+DEP_FILES := $(DEP_OBJECTS:.o=.d)
+DEP_STAMP := $(OUT)/.header-deps-v1
+$(DEP_STAMP): $(firstword $(MAKEFILE_LIST)) $(ROOT)/src/compat/common.mk
+	@mkdir -p $(dir $@)
+	@touch $@
+$(DEP_OBJECTS): $(DEP_STAMP)
+.PHONY: missing-dependency-file
+missing-dependency-file:
+$(patsubst %.d,%.o,$(filter-out $(wildcard $(DEP_FILES)),$(DEP_FILES))): missing-dependency-file
+-include $(wildcard $(DEP_FILES))

@@ -15,7 +15,7 @@
 #   NNS_INCLUDES include paths for NitroSystem
 #   LDFLAGS      link flags for test programs (host only)
 #   NNS_INLINE_SYMS  NitroSystem's header inline functions (built by
-#                3ds_port/nitrosystem); every object that includes NitroSystem
+#                compat/nitrosystem); every object that includes NitroSystem
 #                headers must be passed through $(WEAKEN_NNS_INLINE)
 # ---------------------------------------------------------------------------
 
@@ -53,6 +53,27 @@ PORT_CFLAGS := -std=gnu99 -fgnu89-inline -fno-strict-aliasing -fno-short-enums \
                -Wno-unknown-pragmas -Wno-unused-but-set-variable -Wno-parentheses \
                -Wno-switch -Wno-multichar \
                $(PORT_DEFINES)
+
+# Instrumentation is opt-in (PROFILE=1). The release build carries no
+# svcGetSystemTick probe pairs: kohjoh measured them at ~390 ticks each and
+# once shipped a build whose "off" switch still left ~800 reads a frame
+# (kohjoh docs/lessons.md, "Uninstrumented builds still carried probes").
+#
+# Both profiles are kept as separate build trees so switching between them
+# never leaves objects compiled under the other's flags. The suffix names
+# the instrumented (debug) tree; the release tree keeps the unsuffixed name.
+#
+# This makefile does not add -DHGSS_PROFILE_OFF. kohjoh's switch is driven by
+# HGSS_PROFILE through tools/hgss_nitro.py (profile_defines(), injected with
+# SDK_INCLUDES) and tools/hgss_game.py (app flags). Adding the define here as
+# well would duplicate it in release builds and, when PROFILE defaults to 0
+# under HGSS_PROFILE=on, contradict the profile build. build_libraries() passes
+# PROFILE from the same HGSS_PROFILE switch so the tree suffix agrees with the
+# define; direct make invocations keep their existing flag behaviour.
+PROFILE ?= 0
+ifeq ($(PROFILE),1)
+BUILD_SUFFIX := -prof
+endif
 
 # Not wl_arm7's headers: that's the ARM7's wireless library, which no ARM9
 # code uses, and its System.h and Font.h would stand in for the game's
@@ -102,7 +123,7 @@ endif
 # header, and those files then can't be linked together. So after compiling,
 # mark them weak: the linker keeps one copy, as Metrowerks did. The list is
 # made by compiling every NitroSystem header (tools/nns_inline_symbols.py).
-NNS_INLINE_SYMS   := $(ROOT)/3ds_port/nitrosystem/build/$(TARGET)/gen/nns_inline.syms
+NNS_INLINE_SYMS   := $(ROOT)/src/compat/nitrosystem/build/$(TARGET)$(BUILD_SUFFIX)/gen/nns_inline.syms
 WEAKEN_NNS_INLINE  = $(OBJCOPY) --weaken-symbols=$(NNS_INLINE_SYMS) $@
 
 # kohjoh: MSYS2 strips TMP/TEMP from the environment its children see, and a

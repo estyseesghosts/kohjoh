@@ -1653,12 +1653,21 @@ def build_libraries(root: Path, target: str, out: Path, jobs: int) -> tuple[bool
         for name in ("port_gx3d", "port_render2d", "port_os", "port_timer",
                      "port_snd", "port_sound_chip"):
             (sdk_out / "port" / f"{name}.o").unlink(missing_ok=True)
+    # The vendored Makefiles select separate release/profile output trees with
+    # PROFILE (BUILD_SUFFIX=-prof). Their default is 0, which must not become
+    # -DHGSS_PROFILE_OFF: that define is injected once by hgss_nitro.py's
+    # profile_defines() and once here for app objects, both driven by
+    # HGSS_PROFILE. Passing PROFILE from the same switch keeps the tree suffix
+    # consistent without doubling or contradicting the define. --out already
+    # isolates the two harness builds, so this only matters for direct make
+    # calls and the recursive libnitro build from nitrosystem.
+    profile_make = "PROFILE=1" if prof_mode == "profile" else "PROFILE=0"
     nitro_cmd = [sys.executable, str(TOOLS / "hgss_nitro.py"), "make",
                  "--target", target, "--out", str(sdk_out), "--subproject", "nitro",
-                 "lib", "-k", "-j", str(jobs)]
+                 "lib", profile_make, "-k", "-j", str(jobs)]
     nns_cmd = [sys.executable, str(TOOLS / "hgss_nitro.py"), "make",
                "--target", target, "--out", str(sdk_out), "--subproject", "nitrosystem",
-               "lib", "-k", "-j", str(jobs)]
+               "lib", profile_make, "-k", "-j", str(jobs)]
     ok = True
     for index, cmd in enumerate((nitro_cmd, nns_cmd)):
         print("+ " + " ".join(cmd), flush=True)
