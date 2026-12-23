@@ -4,14 +4,19 @@ kohjoh runs the original HeartGold/SoulSilver code (the pinned decompilation)
 on the 3DS with a new runtime and GPU renderer. Imported code is listed in
 [`PROVENANCE.md`](../PROVENANCE.md); the design brief is [`kohjoh.md`](../kohjoh.md).
 
+The runtime and renderer are the shared engine,
+[pndse](https://github.com/estyseesghosts/pndse), copied into `engine/`. Change
+it there, then run `python engine/tools/xtask engine-sync PNDSE_CHECKOUT`. What
+is only about these two games stays in `src/`.
+
 ## Two halves, one bridge
 
 | Half | Compiled with | Contents |
 | --- | --- | --- |
-| DS side | NitroSDK headers, 4-byte enums | game, Nitro compat ([`src/compat`](../src/compat)), [`engine/src/runtime`](../src/runtime) |
-| 3DS side | libctru/citro3d, short enums | [`engine/src/app`](../src/app), [`graphics`](../src/graphics), [`audio`](../src/audio), [`storage`](../src/storage), [`diagnostics`](../src/diagnostics) |
+| DS side | NitroSDK headers, 4-byte enums | game, Nitro compat ([`engine/src/compat`](../engine/src/compat), [`src/compat`](../src/compat)), [`engine/src/runtime`](../engine/src/runtime) |
+| 3DS side | libctru/citro3d, short enums | [`engine/src/app`](../engine/src/app), [`graphics`](../engine/src/graphics), [`audio`](../engine/src/audio), [`storage`](../engine/src/storage), [`diagnostics`](../engine/src/diagnostics) |
 
-They meet only in [`kj_bridge.h`](../src/runtime/kj_bridge.h): fixed-width
+They meet only in [`kj_bridge.h`](../engine/src/runtime/kj_bridge.h): fixed-width
 types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
 
 ## Frame flow
@@ -20,14 +25,14 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
 2. Each DS V-blank wait (`OS_Halt`) calls `kj_ctr_vblank`: APT, input, then a
    wait locked to the physical V-blank count. A late frame does not wait, so
    the game never loses DS time against the real-time audio; a stall over 30
-   V-blanks resyncs instead ([`main.c`](../src/app/main.c)).
+   V-blanks resyncs instead ([`main.c`](../engine/src/app/main.c)).
 3. After the V-blank callback and vwait tasks (game patch 2001),
-   [`kj_frame.c`](../src/runtime/kj_frame.c) runs the H-blank walk and
+   [`kj_frame.c`](../engine/src/runtime/kj_frame.c) runs the H-blank walk and
    publishes one coherent snapshot: registers, palettes, OAM, VRAM banks,
    per-line registers and the last swapped 3D scene. Loops that never reach
    the hook (boot, error screens) publish from the V-blank once more than 4
    V-blanks pass without one.
-4. [`renderer.c`](../src/graphics/renderer.c) waits for the previous GPU frame
+4. [`renderer.c`](../engine/src/graphics/renderer.c) waits for the previous GPU frame
    (`C3D_FrameBegin(0)`), records both screens and submits. Nothing reads DS
    memory after it returns. If the game is ≥2 refreshes behind, the
    presentation (not the game tick) is skipped and counted.
@@ -59,13 +64,13 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   imports the 512 KiB image before `kj_game_main`, and failure reaches the
   application's fatal screen. `paths.c` reports whether `saves/` exists.
 
-## 2D ([`g2d.c`](../src/graphics/g2d/g2d.c))
+## 2D ([`g2d.c`](../engine/src/graphics/g2d/g2d.c))
 
 - `g2d.c` is the screen compositor: it walks spans in DS priority order,
   applies windows/blend/brightness and owns retained-layer reuse policy.
   BG/OBJ palette and tile decoding lives in
-  [`g2d_layers.c`](../src/graphics/g2d/g2d_layers.c); the two share only the
-  private [`g2d_internal.h`](../src/graphics/g2d/g2d_internal.h) context and
+  [`g2d_layers.c`](../engine/src/graphics/g2d/g2d_layers.c); the two share only the
+  private [`g2d_internal.h`](../engine/src/graphics/g2d/g2d_internal.h) context and
   run types. That header is included only inside `graphics/g2d`.
 - Retained-layer reuse stays next to the draw order because the cache records
   exactly what the span pass consumed. `g2d_retained.c` owns the caches, their
@@ -75,7 +80,7 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   a failed load leaves it empty so the compositor keeps side fills.
 
 - DS tiles are palette-expanded into a 1024×1024 RGBA5551 atlas
-  ([`atlas.c`](../src/graphics/resources/atlas.c)), one DS tile per PICA 8×8
+  ([`atlas.c`](../engine/src/graphics/resources/atlas.c)), one DS tile per PICA 8×8
   tile. A slot is reused only if its tile bytes are byte-identical and its
   palette version unchanged: no write tracking, no hashing.
 - Layers draw in DS priority order, with the 3D scene at BG0's slot. Stencil
@@ -88,20 +93,20 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
 - Top screen: DS 256×192 at 1.25× centred in 400×240; 2D is scissored to the
   centre, 3D fills the width. Bottom: 1.25× to 320×240.
 
-## 3D ([`kj_g3.c`](../src/runtime/kj_g3.c), [`g3d.c`](../src/graphics/g3d/g3d.c))
+## 3D ([`kj_g3.c`](../engine/src/runtime/kj_g3.c), [`g3d.c`](../engine/src/graphics/g3d/g3d.c))
 
 - Pure fixed-point matrix products and sign/vector helpers live in the
-  private [`kj_g3_matrix.c`](../src/runtime/kj_g3_matrix.c) /
-  [`kj_g3_matrix.h`](../src/runtime/kj_g3_matrix.h). The retained display-list
+  private [`kj_g3_matrix.c`](../engine/src/runtime/kj_g3_matrix.c) /
+  [`kj_g3_matrix.h`](../engine/src/runtime/kj_g3_matrix.h). The retained display-list
   bump arena is owner-isolated in
-  [`kj_g3_arena.c`](../src/runtime/kj_g3_arena.c) (`alloc`/`reset`/`release`).
+  [`kj_g3_arena.c`](../engine/src/runtime/kj_g3_arena.c) (`alloc`/`reset`/`release`).
   Cache entries, the eight-probe lookup/replacement policy and arena flush
   coordination belong to the new
-  [`kj_g3_dl_store.c`](../src/runtime/kj_g3_dl_store.c) behind a private
-  [`kj_g3_dl_internal.h`](../src/runtime/kj_g3_dl_internal.h); it never reads
+  [`kj_g3_dl_store.c`](../engine/src/runtime/kj_g3_dl_store.c) behind a private
+  [`kj_g3_dl_internal.h`](../engine/src/runtime/kj_g3_dl_internal.h); it never reads
   matrices, lighting, primitive state or FIFO state. Cold report formatting is
-  isolated in [`kj_g3_diag.c`](../src/runtime/kj_g3_diag.c) and
-  [`renderer_diag.c`](../src/graphics/renderer_diag.c); both format captured
+  isolated in [`kj_g3_diag.c`](../engine/src/runtime/kj_g3_diag.c) and
+  [`renderer_diag.c`](../engine/src/graphics/renderer_diag.c); both format captured
   snapshots and neither influences rendering.
 - Command handlers, matrix stacks, primitive assembly, `fast_vertex`,
   `hot_command`, `execute`, `fifo_words_impl`, `dl_replay` and `vertex_plan`
@@ -127,14 +132,14 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   preserving game updates, animation and resource retirement. Other producers
   retain the state-preserving decoder fallback.
 - The box test is widened for widescreen so side content is not culled.
-- DS textures convert once per content change ([`textures.c`](../src/graphics/g3d/textures.c)).
+- DS textures convert once per content change ([`textures.c`](../engine/src/graphics/g3d/textures.c)).
 - Not yet supported (counted, never silently dropped): fog, toon/highlight,
   edge marking, shadow volumes, wireframe, display capture, bitmap BGs.
 
 ## Audio, storage, diagnostics
 
 - The vendored ARM7 sequencer and DS sound chip mix 32768 Hz stereo on an
-  audio thread (core 0, above the game) fed by NDSP ([`audio.c`](../src/audio/audio.c)).
+  audio thread (core 0, above the game) fed by NDSP ([`audio.c`](../engine/src/audio/audio.c)).
 - Saves: interim raw 512 KiB file; two-generation SaveStore on `wip/savestore`.
 - Logs go to a memory ring flushed by a low-priority thread; `[perf]`, `[pace]`,
   `[gpu]` and `[ds]` aggregates every 600 publishes ([testing](testing.md)).

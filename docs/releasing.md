@@ -25,11 +25,13 @@ CRLF line once). Use Python with `newline=''`.
    (the `kohjoh*.zip` snapshots in the root are not tracked on purpose). Never
    add a `Co-Authored-By` trailer; identity is `terezi <jules@foxtails.me>`.
 2. **Bump** `-micro` in `tools/forwarder/Makefile`; commit.
-3. **Clean-build all four variants** (see below) and check the logs.
-4. **Build the CIAs** (see below).
-5. **Push** `main`, then **tag** and push the tag:
+3. **Run every check**: `python engine/tools/xtask check`. Exit 75 means a
+   check could not run for want of a tool, which is not a pass.
+4. **Clean-build all four variants** (see below) and check the logs.
+5. **Build the CIAs** (see below).
+6. **Push** `main`, then **tag** and push the tag:
    `git tag -a vX.Y.Z -m vX.Y.Z && git push origin main vX.Y.Z`.
-6. **Create the GitHub release** with `gh release create vX.Y.Z` and the
+7. **Create the GitHub release** with `gh release create vX.Y.Z` and the
    assets below. Release notes follow the earlier releases: lowercase,
    short, a "what you need" and "setup" section (`gh release view v0.0.2`).
 
@@ -83,10 +85,10 @@ Makefile directly (title ids `0xD7101` gold / `0xD7102` silver; the Makefile
 
 ## CI
 
-`.github/workflows/build.yml` runs on every push and pull request: it
-bootstraps the decomp and builds both editions (normal only) in the
-`devkitpro/devkitarm` container, then uploads the `.3dsx` files as a workflow
-artifact. It does **not** build the dbg variants or the CIAs, does not read the
+`.github/workflows/build.yml` runs on every push and pull request. One
+job runs the checks. The other bootstraps the decomp and builds both editions
+(normal only) in the `devkitpro/devkitarm` container, then uploads the `.3dsx`
+files as a workflow artifact. It does **not** build the dbg variants or the CIAs, does not read the
 version number, and does not create releases or tags. Releases are made by hand
 with `gh`. After pushing, check that the run for the release commit is green
 (`gh run list --limit 3`) before announcing the release.

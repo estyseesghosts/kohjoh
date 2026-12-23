@@ -1,5 +1,19 @@
 # Project status
 
+2026-12-23: the engine moved to its own repository,
+[pndse](https://github.com/estyseesghosts/pndse), and `engine/` is now a copy
+of it pinned by `engine.lock`. kohjoh keeps the game side: `src/`, `patches/`
+and the build scripts. `python engine/tools/xtask check` runs every check, the
+same one in all three repositories: formatting, braces, headers, a 1500-line
+limit, the engine pin and the tests. The move and the formatting left the
+program byte-identical.
+
+The field's box tests are answered in one engine call instead of eight sends
+(patches 0310, 0311 and 2016). In the cache model, Goldenrod costs about 7%
+fewer instructions and 8% fewer instruction-cache misses per picture. The
+pictures of the south route and of a battle are identical in LOTUS.
+**O3DS_UNTESTED**: the model ranks changes, it does not time them.
+
 2026-12-07: hot-path defects 1–10 executed from `kohjoh-hot-path-00.md`
 (see [hot-path-00-results.md](hot-path-00-results.md)): texcoord-regen
 skip on full hits, `key_misses` no longer reset by publish hits,
@@ -141,13 +155,13 @@ See [today's worklog](worklog/2026-11-13.md#o3ds-log-3-repair-measurements-and-c
 | GPU timing `[gputime]` (`6444c8b`) | run | C3D drawing time and command-buffer peak; GSP perf log reads 0 in Azahar (not emulated), O3DS untested |
 | GX command DMA in one transfer (SDK patch 2003) | verified | 65% of FIFO words had been split mid-command; logic 21.8 → 21.0 ms |
 | Party move scan, one decrypt per mon (game patch 2006) | verified | Goldenrod idle logic −0.1 ms |
-| Saves | run | interim raw file `saves/<edition>.sav` ([`save_raw.c`](../src/storage/save_raw.c)) |
+| Saves | run | interim raw file `saves/<edition>.sav` ([`save_raw.c`](../engine/src/storage/save_raw.c)) |
 | Audio | run | user heard music; Azahar now has DSP firmware, NDSP runs |
 | Sound mixer ADPCM render pass (`da6b36c`, `dacb07d`) | verified | host differential test bit-exact (100k programs); Azahar title 125 → 102 instructions per channel-sample |
 | Audio cost plan (chatlog11, `4756c78`..`52f78b6`) | verified (Azahar) | Unicorn full-chip differential bit-exact; Azahar Goldenrod mixer 107.6 → 48.0 ticks per channel-sample, 14.8% → 6.6% of the core; decoded-ADPCM cache verify build 0 mismatches; held samples (DS) by default. O3DS unmeasured. [worklog](worklog/2026-11-15-audio.md) |
 | Producer skip (PR #7, `ee0e7ac`) and PICA lighting (PR #8, `3076bb6`) | verified (Azahar) | merged with the audio work; native checks pass, title and Goldenrod correct in Azahar; [audio worklog integration](worklog/2026-11-15-audio.md#integration-with-prs-6-7-and-8) |
 | FIFO cache hits compare keys in place (PR #6, merged `8fb6f54`) | verified (host) | `check_hotpaths.py` differentials and 20k-key corpus; O3DS unmeasured. [worklog](worklog/2026-11-15-fifo.md) |
-| CIA, RomFS pack, title save archive | not implemented | path lookup only ([`paths.c`](../src/storage/paths.c)) |
+| CIA, RomFS pack, title save archive | not implemented | path lookup only ([`paths.c`](../engine/src/storage/paths.c)) |
 
 ### Performance
 
