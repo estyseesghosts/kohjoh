@@ -27,11 +27,12 @@ def shader_objects(out: Path) -> list[Path]:
 
 
 def wideart_object(out: Path) -> Path:
-    """The WideArt pictures (issue #14): wideart/*.png packed by
-    engine/tools/wideart/pack_wideart.py into one blob (bands already RGBA5551 in
-    the PICA's tile order), embedded by bin2s as wideart_bin /
-    wideart_bin_size. No pictures: a valid blob with none, and the renderer
-    keeps its edge fills."""
+    """Packs the builder's own pictures (wideart/*.png, never committed).
+
+    engine/tools/wideart/pack_wideart.py makes one blob (bands already
+    RGBA5551 in the PICA's tile order), which bin2s embeds as wideart_bin and
+    wideart_bin_size. Without pictures the blob is valid and empty.
+    """
     wdir = out / "wideart"
     wdir.mkdir(parents=True, exist_ok=True)
     blob = wdir / "wideart.bin"

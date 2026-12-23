@@ -12,5 +12,8 @@ __pycache__/
 *.cia
 *.elf
 *.smdh
+# Wide-screen side columns are rules (src/game/kj_sides.c), never pictures cut
+# from the game. A folder of your own pictures stays on your machine.
+/wideart/
 # Exported chat sessions.
 /session-*.json

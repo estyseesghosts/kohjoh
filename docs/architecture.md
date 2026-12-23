@@ -77,7 +77,13 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   quad/band/char storage, exact byte comparison and invalidation; the
   compositor only supplies narrow source descriptions and draw decisions.
   `wideart.c` owns blob validation, the picture table and the wide-art texture;
-  a failed load leaves it empty so the compositor keeps side fills.
+  a failed load leaves it empty so the compositor keeps side fills. Kohjoh
+  ships no pictures.
+- Scenes with no wide layout take their side columns from rules:
+  [`kj_sides.c`](../src/game/kj_sides.c) names a layer by the hash of its map
+  and tiles, and `g2d_sides.c` makes the quads from the running game's own
+  tiles (map continued, edge repeated, mirrored or bent). They are retained
+  and recoloured with the layer. No game picture is stored anywhere.
 
 - DS tiles are palette-expanded into a 1024×1024 RGBA5551 atlas
   ([`atlas.c`](../engine/src/graphics/resources/atlas.c)), one DS tile per PICA 8×8

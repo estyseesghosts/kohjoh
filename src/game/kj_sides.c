@@ -8,7 +8,7 @@
  * ("[wide art] engine E bg B tiles <hash>").
  */
 
-#include "graphics/layout/side_rules.h"
+#include "kj_side_rules.h"
 
 static const kj_side_rule RULES[] = {
     /* The opening: the sky's arcs (their fall was measured on the layer),
