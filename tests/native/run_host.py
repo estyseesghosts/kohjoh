@@ -17,6 +17,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CHECKED = ("-fsanitize=undefined", "-fsanitize-trap=all")
 SCRIPTS = ("test_hot_order.py", "test_lotus_buttons.py", "test_touch_tp.py",
            "visibility_test.py")
 
@@ -28,13 +29,18 @@ def run(args, **kwargs):
 
 
 def layout_test(cc):
-    """Checks the game's wide-screen tables with the engine's layout code."""
+    """Checks the game's wide-screen tables with the engine's layout code.
+
+    UndefinedBehaviorSanitizer needs no runtime in trap mode, so this runs
+    with any gcc.
+    """
     with tempfile.TemporaryDirectory(prefix="kohjoh-native-") as tmp:
-        exe = Path(tmp) / "layout_test"
-        run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-I", "engine/src",
-             "-I", "engine/src/runtime", "-o", exe, "tests/native/layout_test.c",
-             "engine/src/graphics/layout/layout.c", "src/game/kj_layouts.c"])
-        run([exe])
+        for name, flags in (("plain", ["-O2"]), ("checked", ["-O1", *CHECKED])):
+            exe = Path(tmp) / f"layout_test_{name}"
+            run([cc, "-std=gnu11", *flags, "-Wall", "-Wextra", "-I", "engine/src",
+                 "-I", "engine/src/runtime", "-o", exe, "tests/native/layout_test.c",
+                 "engine/src/graphics/layout/layout.c", "src/game/kj_layouts.c"])
+            run([exe])
 
 
 def main():
