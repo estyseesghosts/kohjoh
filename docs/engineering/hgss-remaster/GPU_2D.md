@@ -1,6 +1,6 @@
 # GPU_2D — DS two-dimensional video semantics mapped to the PICA200
 
-**Status:** implementation design; GPU-only runtime. Requires [FONT_RENDERER](FONT_RENDERER.md), [GPU_RESOURCES](GPU_RESOURCES.md), [FRAME_PIPELINE](FRAME_PIPELINE.md).
+**Status:** implementation design; GPU-only runtime. Requires [GPU_RESOURCES](GPU_RESOURCES.md), [FRAME_PIPELINE](FRAME_PIPELINE.md).
 
 ## 1. Target and scope
 

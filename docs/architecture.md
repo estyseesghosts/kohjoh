@@ -48,9 +48,8 @@ types, no enums, `kj_ds_*` / `kj_ctr_*` functions.
   resurrecting stale live state.
 - Child modules own their resources: `targets.c` deletes a partial target
   pair, `gpu.c` tracks DVLB/program/arena stages, `atlas.c` has explicit
-  readiness, `offscreen.c` cleans its texture, `text_render.c` unwinds its
-  run buffer and atlas, `fontbench.c` and the G2D retained-layer caches have
-  exit paths.
+  readiness, `offscreen.c` cleans its texture and the G2D
+  retained-layer caches have exit paths.
 - Threads use defined atomics, not `volatile`: the audio and log stop flags
   are published with `__atomic_store_n(..., __ATOMIC_RELEASE)` and read with
   `__atomic_load_n(..., __ATOMIC_ACQUIRE)`; `LightEvent` carries the wakeup.

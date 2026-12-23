@@ -18,7 +18,6 @@ When a document refers to `coffeepot/ctr/...`, first look for that path below th
 
 | File | Responsibility | Primary verification |
 | --- | --- | --- |
-| [FONT_RENDERER.md](FONT_RENDERER.md) | Preserve HGSS text semantics while rendering native crisp glyphs | `FNT-*` |
 | [GPU_2D.md](GPU_2D.md) | Tile BGs, OAM, windows, blend, scanlines and captures on GPU | `G2D-*` |
 | [GPU_3D.md](GPU_3D.md) | Decode G3 streams, retain meshes, map materials and use widescreen | `G3D-*` |
 | [GPU_RESOURCES.md](GPU_RESOURCES.md) | Resource ownership, coherency, generation and memory budgets | `RES-*` |

@@ -10,7 +10,6 @@
 #include "graphics/g2d/g2d_internal.h"
 
 #include "graphics/g2d/g2d.h"
-#include "graphics/font/text_window.h"
 #include "graphics/resources/atlas.h"
 
 #include <stdint.h>
@@ -237,11 +236,6 @@ uint32_t kj_g2d_text_bg(const kj_g2d_span *c, int bg, kj_g2d_run *out) {
              * range or later glyph writes into it are never noticed. */
             run_note(out, t.slot, toff, tile_bytes);
             if (!t.valid || t.transparent) {
-                continue;
-            }
-            /* This tile's pixels are replaced by the native pass for a window
-             * on this plane; leaving the legacy glyphs would double-print. */
-            if (kj_text_owns_tile(c->engine, bg, hofs, vofs, sx, sy)) {
                 continue;
             }
             if (out->count >= out->cap) {

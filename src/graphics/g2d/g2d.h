@@ -34,11 +34,6 @@ typedef struct kj_g2d_stats {
 /* Start of a frame (after kj_atlas_begin_frame): pins retained layers. */
 void kj_g2d_begin_frame(void);
 
-/* Draw retained native-text quads (fill first, then shadow/foreground
- * passes) for one BG plane. Solid fills use the vertex-colour material;
- * glyphs sample the font atlas. Restores the DS atlas mapping afterwards. */
-void kj_g2d_text_draw(const kj_target *t, const kj_v2d *v, uint32_t vertex_count, bool textured);
-
 void kj_g2d_take_stats(kj_g2d_stats *out);
 
 #endif

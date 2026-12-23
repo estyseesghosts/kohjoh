@@ -55,7 +55,7 @@ For every font ID and supported region, export glyph IDs, source masks, original
 
 Produce at least: `faithful_nearest`, `gridfit_125` and optional `smooth_125` atlases. Before selecting the default, compare actual game text strings on the physical 3DS; do not trust a desktop screenshot alone. Precompose common shadow/foreground variants only when atlas size makes sense. Keep a complete glyph coverage report and fallback policy; no blank characters in rare languages/fonts.
 
-See [FONT_RENDERER.md](FONT_RENDERER.md) for the runtime window-mutation contract. The converter must not decide game string wrapping or rewrite text control codes.
+The converter must not decide game string wrapping or rewrite text control codes.
 
 ## 6. Static vs dynamic geometry audit
 

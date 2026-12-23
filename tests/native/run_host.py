@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Run the host-side native regression suite (cleanup task 11).
 
-No game assets or proprietary material are needed: the font atlas is a
-committed generated asset and every other test compiles a first-party module
+No game assets or proprietary material are needed: every test compiles a first-party module
 against small stubs. Run from the repository root:
 
     python tests/native/run_host.py [--cc gcc]
@@ -126,10 +125,6 @@ def main():
     build_and_run("world_view_test",
                   ["tests/native/world_view_test.c", "src/graphics/world_view.c"],
                   ["src"], link_extra=["-lm"])
-    build_and_run("text_test",
-                  ["tests/native/text_test.c", "src/graphics/font/glyph_atlas.c",
-                   "src/graphics/font/glyph_batch.c",
-                   "src/graphics/font/text_window.c"], ["src"])
     build_and_run_perf()
 
     for script in ("test_textures.py", "test_wideart.py", "test_blend_order.py",
