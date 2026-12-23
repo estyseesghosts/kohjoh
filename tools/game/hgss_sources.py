@@ -90,7 +90,7 @@ def app_sources(target: str) -> list[Path]:
 #: 3DS-side directories: compiled with libctru's ABI (short enums), never
 #: with NitroSDK headers. They talk to the game only through
 #: engine/src/runtime/kj_bridge.h (fixed-width C types only).
-CTR_SOURCE_DIRS = ("app", "graphics", "audio", "storage", "content", "diagnostics")
+CTR_SOURCE_DIRS = ("app", "cheats", "graphics", "audio", "storage", "content", "diagnostics")
 
 
 def ctr_sources() -> list[Path]:
