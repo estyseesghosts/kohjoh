@@ -128,6 +128,9 @@ def main():
                   ["tests/native/kj_bytes_test.c", "src/runtime/kj_bytes.c"], ["src"])
     build_and_run("fog_test",
                   ["tests/native/fog_test.c", "src/graphics/g3d/fog.c"], ["src"])
+    build_and_run("line_regs_test", ["tests/native/line_regs_test.c"],
+                  ["tests/native/stubs", "src/compat/nitro/include",
+                   "src/compat/nitro/src"])
     build_and_run("layout_test",
                   ["tests/native/layout_test.c", "src/graphics/layout/layout.c",
                    "src/runtime/kj_layouts.c"], ["src", "src/runtime"])

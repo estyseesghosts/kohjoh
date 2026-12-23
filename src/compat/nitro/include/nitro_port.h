@@ -172,7 +172,7 @@ u32 NitroPort_DmaHBlankTransfers(void);
  * the battles' start, a wavy screen): each engine's first 0x70 bytes
  * (DISPCNT, the BGs, the windows, the colour effects; engine B's at
  * 0x1000), for each of the 192 lines. active: the lines differ this frame
- * (else the frame's own registers are each line's). */
+ * (else the frame's own registers are each line's, and regs is stale). */
 #define NITRO_LINE_REGS 0x70
 typedef struct NitroLineRegs {
     int active;
@@ -208,13 +208,6 @@ extern int NitroPort_IrqSwitchWanted;
  * and 8 us when it does not, and the three parts have very different fixes.
  * (src/port_os.c) */
 void NitroPort_HBlankSplit(u64 *keep, u64 *dma, u64 *irq);
-
-#ifdef HGSS_A0_DIAG
-/* P6: the walks where the fused per-line compare and the old scan over all
- * the lines were compared, and the ones where the two answers differed
- * (must be none). (src/port_os.c) */
-void NitroPort_HBlankScanCheck(u64 *walks, u64 *mismatch);
-#endif
 
 /* The last NitroPort_HBlankLines walk's interrupt handlers, one entry per
  * IRQ bit (the DS's 8 low interrupt bits: 0 V-blank, 1 H-blank, 2 V-count,

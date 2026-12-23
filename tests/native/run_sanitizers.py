@@ -39,6 +39,8 @@ CASES = [
      ["tests/native/kj_g3_dl_trust_test.c", "src/runtime/kj_g3_dl_trust.c"],
      ["src", "src/runtime", "src/compat/nitro/include"]),
     ("san_cull", ["tests/native/kj_g3_cull_test.c"], ["src", "src/runtime"]),
+    ("san_line_regs", ["tests/native/line_regs_test.c"],
+     ["tests/native/stubs", "src/compat/nitro/include", "src/compat/nitro/src"]),
     ("san_layout",
      ["tests/native/layout_test.c", "src/graphics/layout/layout.c", "src/runtime/kj_layouts.c"],
      ["src", "src/runtime"]),
