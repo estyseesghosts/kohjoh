@@ -20,11 +20,19 @@
 #include <string.h>
 
 #include SOURCE
+#include "nitro_port_gx3d.h"
 
 #ifndef HGSS_PROFILE_OFF
 /* The fixture does not link perf.c; the counters are plain storage here. */
 uint32_t kj_perf_counts[KJ_COUNT_COUNT];
 #endif
+
+static unsigned s_logged;
+
+void kj_log(const char *fmt, ...) {
+    assert(strstr(fmt, "[texwatch] MISMATCH") != NULL);
+    ++s_logged;
+}
 
 bool C3D_TexInit(C3D_Tex *tex, u16 width, u16 height, GPU_TEXCOLOR fmt) {
     const size_t bytes = (size_t)width * height * (fmt == GPU_RGBA8 ? 4u : 2u);
@@ -274,6 +282,54 @@ static void test_new_entry_requires_palette(void) {
     printf("PASS a new entry waits for its palette bank\n");
 }
 
+/* With the memory watched, an unwritten texture is not read again except for
+ * the spot check; reported writes show at once, unreported ones when the spot
+ * check reaches them. */
+static void test_watched_memory(void) {
+    enum { TEXEL_BYTES = 128 * 128 / 2, LINES = TEXEL_BYTES / 32 };
+    static const uint32_t written[] = {TEXEL_BYTES - 1u, 0x40000u};
+    static uint8_t image[128 * 128 * 2];
+
+    setup();
+    fill_indexed();
+    kj_vram_watch_init(s_vram, sizeof(s_vram));
+    const uint32_t param = tex_param(3, 4, 4, 0);
+    C3D_Tex *tex = kj_tex_get(param, 0);
+    assert(tex != NULL && tex_bytes(tex) == sizeof(image));
+    next_frame();
+    assert(kj_tex_get(param, 0) == tex); /* compared in full: known from here */
+
+    /* Reported: a texel in the last unit, then the palette. */
+    for (unsigned i = 0; i < 2; ++i) {
+        memcpy(image, tex->data, sizeof(image));
+        s_vram[written[i]] ^= 0x1Fu;
+        NitroPort_TexMemoryWritten(&s_vram[written[i]], 1);
+        next_frame();
+        tex = kj_tex_get(param, 0);
+        assert(memcmp(image, tex->data, sizeof(image)) != 0);
+        next_frame();
+        tex = kj_tex_get(param, 0);
+    }
+    assert(s_logged == 0);
+
+    /* A write in the unit after the texture leaves the texture known. */
+    NitroPort_TexMemoryWritten(&s_vram[TEXEL_BYTES], 1024);
+    memcpy(image, tex->data, sizeof(image));
+    s_vram[TEXEL_BYTES - 1u] ^= 0x33u; /* not reported */
+    next_frame();
+    tex = kj_tex_get(param, 0);
+    assert(memcmp(image, tex->data, sizeof(image)) == 0);
+    for (unsigned i = 0; i < LINES; ++i) {
+        next_frame();
+        tex = kj_tex_get(param, 0);
+    }
+    assert(s_logged == 1);
+    assert(memcmp(image, tex->data, sizeof(image)) != 0);
+    kj_vram_watch_init(NULL, 0);
+    assert_matches_clean(tex, param, 0);
+    printf("PASS watched texture memory: reported writes show, unreported ones are found\n");
+}
+
 #ifndef HGSS_PROFILE_OFF
 /* The counter is logical bytes compared, not bytes copied or an estimate of
  * memcmp's early exits. Map all six slots so the expected totals are exact. */
@@ -419,6 +475,7 @@ int main(void) {
     test_unmapped_palette_keeps_image_then_recovers();
     test_failed_refresh_then_success();
     test_new_entry_requires_palette();
+    test_watched_memory();
 #ifndef HGSS_PROFILE_OFF
     test_palette_accounting();
     test_palette_compare_is_on_demand();

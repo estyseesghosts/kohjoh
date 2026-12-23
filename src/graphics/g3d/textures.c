@@ -16,6 +16,7 @@
 #include "diagnostics/log.h"
 #include "diagnostics/perf.h"
 #include "runtime/kj_bytes.h"
+#include "runtime/kj_vram_watch.h"
 
 #include <3ds.h>
 #include <stdlib.h>
@@ -23,6 +24,14 @@
 
 #define CACHE_ENTRIES 384
 #define CACHE_BYTES_MAX (5u * 1024u * 1024u)
+
+/* One range of VRAM an entry was made from, as last compared in full: it need
+ * not be read again until something writes to it (kj_vram_watch.h). */
+typedef struct tex_source {
+    const uint8_t *live; /* NULL: compare in full */
+    uint32_t stamp;      /* the watch's stamp before that compare */
+    uint32_t probe;      /* next byte the spot check reads */
+} tex_source;
 
 typedef struct tex_entry {
     uint32_t key_param;
@@ -41,7 +50,12 @@ typedef struct tex_entry {
     uint32_t checked_frame;
     uint32_t bytes;
     bool used;
+    tex_source data, index, pal;
 } tex_entry;
+
+#define PROBE_BYTES 32u
+#define PROBE_MAX_LOGS 8u
+static uint32_t s_unreported; /* spot checks that found an unreported write */
 
 static tex_entry s_cache[CACHE_ENTRIES];
 static uint32_t s_cache_bytes;
@@ -293,6 +307,58 @@ static int differs(const uint8_t *shadow, uint32_t addr, uint32_t len) {
         len -= n;
     }
     return 0;
+}
+
+/* The live bytes of a range that lies in one mapped slot, else NULL. */
+static const uint8_t *tex_span(uint32_t addr, uint32_t len) {
+    const uint32_t off = addr & 0x1FFFFu;
+    const uint8_t *slot = s_tex_slot[(addr >> 17) & 3u];
+
+    return slot != NULL && len <= 0x20000u - off ? slot + off : NULL;
+}
+
+static const uint8_t *pal_span(uint32_t addr, uint32_t len) {
+    const uint32_t off = addr & 0x3FFFu;
+    const unsigned slot = addr >> 14;
+
+    if (slot >= PAL_SLOT_COUNT || s_pal_slot[slot] == NULL || len > PAL_SLOT_BYTES - off) {
+        return NULL;
+    }
+    return s_pal_slot[slot] + off;
+}
+
+/* Has nothing written to the range since it was last compared? One cache
+ * line of it is compared all the same, a different one each time, so a write
+ * that was not reported is found and logged instead of showing for good. */
+static bool source_unwritten(tex_source *src, const uint8_t *live, const uint8_t *shadow,
+                             uint32_t len) {
+    if (live == NULL || live != src->live || kj_vram_watch_latest(live, len) > src->stamp) {
+        return false;
+    }
+    if (src->probe >= len) {
+        src->probe = 0;
+    }
+    const uint32_t at = src->probe;
+    const uint32_t n = len - at < PROBE_BYTES ? len - at : PROBE_BYTES;
+    src->probe = at + n;
+    bool same = kj_bytes_same(shadow + at, live + at, n);
+#ifdef KJ_DL_VERIFY
+    same = same && kj_bytes_same(shadow, live, len);
+#endif
+    if (!same) {
+        src->live = NULL;
+        if (s_unreported++ < PROBE_MAX_LOGS) {
+            kj_log("[texwatch] MISMATCH %p (%lu bytes): unreported write", (const void *)live,
+                   (unsigned long)len);
+        }
+    }
+    return same;
+}
+
+/* The range equals the entry's copy, compared after `stamp` was read. */
+static void source_compared(tex_source *src, const uint8_t *live, uint32_t stamp) {
+    src->live = live;
+    src->stamp = stamp;
 }
 
 static bool gather_pal(uint8_t *dst, uint32_t addr, uint32_t len) {
@@ -573,11 +639,19 @@ static bool still_valid(tex_entry *e, const desc *d) {
         return true;
     }
     e->checked_frame = s_frame;
-    const uint32_t total = d->data_len + d->index_len;
+    const uint32_t stamp = kj_vram_watch_now();
+    const uint8_t *const data_live = tex_span(d->addr, d->data_len);
+    const uint8_t *const index_live =
+        d->index_len != 0 ? tex_span(d->index_addr, d->index_len) : NULL;
+    const bool data_known = source_unwritten(&e->data, data_live, e->shadow, d->data_len);
+    const bool index_known =
+        d->index_len == 0 ||
+        source_unwritten(&e->index, index_live, e->shadow + d->data_len, d->index_len);
+    const uint32_t total = (data_known ? 0u : d->data_len) + (index_known ? 0u : d->index_len);
     (void)total;
-    const int data = differs(e->shadow, d->addr, d->data_len);
+    const int data = data_known ? 0 : differs(e->shadow, d->addr, d->data_len);
     const int index =
-        d->index_len ? differs(e->shadow + d->data_len, d->index_addr, d->index_len) : 0;
+        index_known ? 0 : differs(e->shadow + d->data_len, d->index_addr, d->index_len);
     if (data < 0 || index < 0) {
         return true; /* bank unmapped this frame: keep what we have */
     }
@@ -588,12 +662,20 @@ static bool still_valid(tex_entry *e, const desc *d) {
     if (data || index) {
         return false;
     }
-    if (e->pal_len) {
+    if (!data_known) {
+        source_compared(&e->data, data_live, stamp);
+    }
+    if (!index_known) {
+        source_compared(&e->index, index_live, stamp);
+    }
+    const uint8_t *const pal_live = e->pal_len != 0 ? pal_span(d->pal_addr, e->pal_len) : NULL;
+    if (e->pal_len && !source_unwritten(&e->pal, pal_live, e->pal_shadow, e->pal_len)) {
         uint8_t pal[512];
         if (gather_pal(pal, d->pal_addr, e->pal_len) &&
             memcmp(pal, e->pal_shadow, e->pal_len) != 0) {
             return false;
         }
+        source_compared(&e->pal, pal_live, stamp);
     }
     return true;
 }
@@ -636,6 +718,8 @@ C3D_Tex *kj_tex_get(uint32_t tex_param, uint32_t pltt_base) {
         if (!source_ready(&d)) {
             return &e->tex;
         }
+        /* The copies are about to change: compare them in full next time. */
+        e->data.live = e->index.live = e->pal.live = NULL;
         if (!gather(e->shadow, d.addr, d.data_len) ||
             (d.index_len && !gather(e->shadow + d.data_len, d.index_addr, d.index_len))) {
             return &e->tex;

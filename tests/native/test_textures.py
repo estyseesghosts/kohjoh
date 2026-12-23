@@ -59,7 +59,10 @@ def main():
                 f'-DSOURCE="{source}"',
                 "-I", tmp.as_posix(),
                 "-I", (ROOT / "src").as_posix(),
+                "-I", (ROOT / "src/runtime").as_posix(),
+                "-I", (ROOT / "src/compat/nitro/include").as_posix(),
                 (ROOT / "tests/native/texture_cache_test.c").as_posix(),
+                (ROOT / "src/runtime/kj_vram_watch.c").as_posix(),
                 "-o", exe.as_posix(),
             ]
             subprocess.run(args, cwd=ROOT, check=True)

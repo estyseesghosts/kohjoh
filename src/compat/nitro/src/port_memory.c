@@ -97,6 +97,7 @@ void NitroPort_MemoryWritten(const void *dest, unsigned size)
 {
     NitroPort_WideObjInvalidate(dest, size);
     NitroPort_GxMemoryWritten(dest, size);
+    NitroPort_TexMemoryWritten(dest, size);
 }
 
 const int8_t *NitroPort_WideObjOffsets(void)

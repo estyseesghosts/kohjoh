@@ -28,6 +28,8 @@ void NitroPort_GxResourceList(const void *list, uint32_t size_bytes);
 /* Memory was written, loaded or freed: retained copies of display lists in
  * it must be compared again. Report a load after its last byte is stored. */
 void NitroPort_GxMemoryWritten(const void *dest, uint32_t size_bytes);
+/* The same report for retained copies of texture memory. */
+void NitroPort_TexMemoryWritten(const void *dest, uint32_t size_bytes);
 /* Render-only producers may suppress a not-yet-started discarded scene. */
 int NitroPort_SkipSceneBuild(void);
 

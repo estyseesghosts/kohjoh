@@ -10,6 +10,7 @@
 
 #include "kj_bridge.h"
 #include "kj_g3_dl_trust.h"
+#include "kj_vram_watch.h"
 
 #include <nitro.h>
 #include <nitro_port.h>
@@ -25,6 +26,10 @@ extern const u32 gHeartgoldOverlayCount;
  * memory start far above it. */
 #define KJ_IMAGE_BASE 0x00100000u
 #define KJ_IMAGE_WATCH_BYTES 0x02000000u
+
+/* port_memory.c: banks A..I in LCDC order */
+#define KJ_LCDC_VRAM_BYTES 0xA4000u
+extern unsigned char NitroPort_LcdcVram[KJ_LCDC_VRAM_BYTES];
 
 void NitroMain(void);
 
@@ -110,6 +115,7 @@ void kj_game_main(const kj_game_settings *settings) {
     NitroPort_SetOverlays(gHeartgoldOverlays, gHeartgoldOverlayCount);
     NitroPort_InitArm7Services();
     kj_g3_dl_trust_init((const void *)KJ_IMAGE_BASE, KJ_IMAGE_WATCH_BYTES);
+    kj_vram_watch_init(NitroPort_LcdcVram, KJ_LCDC_VRAM_BYTES);
 
     NitroPort_Log("[kj] starting %s", KJ_EDITION);
     NitroMain();
