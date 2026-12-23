@@ -9,6 +9,7 @@
 #include "graphics/layout/layout.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The context of one engine's span. */
@@ -67,10 +68,12 @@ static inline uint32_t r32(const uint8_t *regs, unsigned off) {
 #define KJ_G2D_EDGE_QUADS 48u
 
 typedef struct kj_g2d_layer_cache {
-    bool valid;
-    uint8_t key[16];
+    /* Compared with VRAM and palette RAM every picture: kj_bytes_same is
+     * only fast on word-aligned ranges, so these come before `valid`. */
+    _Alignas(uint32_t) uint8_t key[16];
     uint16_t pal[256]; /* the layer's palette (BG or OBJ) as built */
     uint8_t map[KJ_G2D_MAP_MAX];
+    bool valid;
     uint32_t map_off, map_len;
     uint8_t *chars;
     uint32_t char_lo, char_len, char_cap;
@@ -90,6 +93,12 @@ typedef struct kj_g2d_layer_cache {
     kj_v2d *edge;
     uint32_t edge_count;
 } kj_g2d_layer_cache;
+
+_Static_assert(offsetof(kj_g2d_layer_cache, pal) % 4 == 0 &&
+                   offsetof(kj_g2d_layer_cache, map) % 4 == 0 &&
+                   offsetof(kj_g2d_layer_cache, ext) % 4 == 0 &&
+                   offsetof(kj_g2d_layer_cache, oam) % 4 == 0,
+               "retained copies must be word-aligned for kj_bytes_same");
 
 typedef struct kj_g2d_screen_memo {
     bool drawn;
