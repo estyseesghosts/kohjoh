@@ -9,9 +9,9 @@ There is **no single version constant**. The version is:
 
 1. **The git tag** (`vMAJOR.MINOR.PATCH`). This is the source of truth and what
    GitHub shows.
-2. **The CIA version**: `-major 0 -minor 0 -micro N` on the `makerom` line in
-   [`tools/forwarder/Makefile`](../tools/forwarder/Makefile). Keep `micro`
-   equal to the tag's patch number. This is the only version field in the
+2. **The CIA version**: `-major 0 -minor 1 -micro 0` on the `makerom` line in
+   [`tools/forwarder/Makefile`](../tools/forwarder/Makefile). Keep the
+   three equal to the tag. This is the only version field in the
    tree. The `.3dsx` files carry no version, only a commit id in the SMDH
    title (see `smdh_names` in `tools/game/hgss_package.py`).
 
@@ -24,7 +24,7 @@ CRLF line once). Use Python with `newline=''`.
 1. **Commit everything.** `git status` must show nothing but throwaway files
    (the `kohjoh*.zip` snapshots in the root are not tracked on purpose). Never
    add a `Co-Authored-By` trailer; identity is `terezi <jules@foxtails.me>`.
-2. **Bump** `-micro` in `tools/forwarder/Makefile`; commit.
+2. **Bump** the version in `tools/forwarder/Makefile`; commit.
 3. **Run every check**: `python engine/tools/xtask check`. Exit 75 means a
    check could not run for want of a tool, which is not a pass.
 4. **Clean-build all four variants** (see below) and check the logs.
@@ -68,8 +68,10 @@ the CIA forwarder look for them:
 | `kohjoh-gold.3dsx` | `build/kj-gold-normal/pokeheartgold.3dsx` (rc) |
 | `kohjoh-silver.3dsx` | `build/kj-silver-normal/pokesoulsilver.3dsx` (rc) |
 | `kohjoh-gold-dbg.3dsx`, `kohjoh-silver-dbg.3dsx` | the `-prof` builds (dbg) |
-| `kohjoh-gold.cia`, `kohjoh-silver.cia` | forwarder CIAs, rebuilt with the new `-micro` |
+| `kohjoh-gold.cia`, `kohjoh-silver.cia` | forwarder CIAs, rebuilt with the new version |
 | `kohjoh-asset-tools.zip` | `tools/rompack/{prepare.bat,prepare.py,verify_rom.py,extract_rom.py,pack.py}`, flat, no folder |
+| `kohjoh-cheats.zip` | `engine/cheats/` as a folder called `cheats` |
+| `johjoh-*-windows-x86_64.exe`, `johjoh-*-x86_64.AppImage` | johjoh's `tools/package-windows.ps1` (its `johjoh-gui.exe`) and `tools/package-appimage.sh` |
 | `SHA256SUMS` | `sha256sum -b` of every file above, binary-mode format (`<hash> *<name>`) |
 
 The CIA is only a forwarder that launches `/3ds/kohjoh-<edition>.3dsx`, so it

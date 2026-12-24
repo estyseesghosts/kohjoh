@@ -26,7 +26,7 @@ GPL-3.0 (see [LICENSE](LICENSE)).
 
 You need a 3DS with custom firmware (Luma3DS), the Homebrew Launcher, and your own unmodified USA dump of the game (`.nds`).
 
-The easy route is **johjoh**, the graphical installer in the same release (`johjoh-0.0.1-x86_64.AppImage` on Linux, `johjoh-gui.exe` on Windows). Add your ROM, choose the SD card, press Install. It writes the `.3dsx`, the `.pak` and a HOME Menu forwarder CIA in one step.
+The easy route is **johjoh**, the graphical installer in the same release (the `.AppImage` on Linux, the `.exe` on Windows). Add your ROM, choose the SD card, press Install. It writes the `.3dsx`, the `.pak` and a HOME Menu forwarder CIA in one step. It can also set the overworld scale and your cheats.
 
 The manual route needs Python 3.10+ on your PC:
 
@@ -62,9 +62,11 @@ The file is read once at startup. Missing, malformed or unrecognised values safe
 
 ### Cheats
 
-Create `sdmc:/3ds/kohjoh/cheats/cheats.txt` and turn on what you want, one per
-line. Without the file, or with a line missing, the game plays as the original.
-It is read once at startup.
+Tick Cheats in johjoh, or unzip `kohjoh-cheats.zip` from the release into
+`sdmc:/3ds/kohjoh/`. Then turn on what you want in `cheats/cheats.txt`, one per
+line. With `menu = on` you can do the rest in the game: press SELECT while you
+walk around. Without the file, or with a line missing, the game plays as the original.
+The file is read once at startup.
 
 ```ini
 # on or off
