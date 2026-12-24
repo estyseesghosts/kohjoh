@@ -22,6 +22,9 @@ fmt = [
     "src/compat/hgss/src/snd_arm7_data.c",
 ]
 
+[headers.skip]
+"src/game/kj_field.h" = "needs the game's field_system.h"
+
 [tests.host]
 command = ["python", "tests/native/run_host.py"]
 requires = ["cc"]

@@ -4,6 +4,7 @@
  */
 
 #include <nitro_port_cheats.h>
+#include <nitro_port_menu.h>
 
 #include "global.h"
 
@@ -17,11 +18,13 @@
 #include "player_data.h"
 #include "pokemon.h"
 #include "pokemon_storage_system.h"
+#include "roamer.h"
 #include "save.h"
 #include "save_arrays.h"
 #include "save_local_field_data.h"
 #include "save_vars_flags.h"
 #include "sys_flags.h"
+#include "use_item_on_mon.h"
 
 static Party *player_party(void) {
     return SaveArray_Party_Get(SaveData_Get());
@@ -87,6 +90,10 @@ int NitroPort_GameBoxMon(int slot) {
     return Party_RemoveMon(party, slot);
 }
 
+int NitroPort_GameBoxesAllowed(void) {
+    return !party_is_in_use(SaveData_Get());
+}
+
 int NitroPort_GameItemCount(int item) {
     if (item > ITEM_ENIGMA_STONE) {
         return 0;
@@ -105,4 +112,31 @@ int NitroPort_GameBadges(void) {
 int NitroPort_GameFirstStage(int species) {
     const int first = ReadFromPersonalPmsNarc((u16)species);
     return first != 0 ? first : species;
+}
+
+int NitroPort_GameAddItem(int item, int count) {
+    if (item >= ITEM_ENIGMA_STONE + 1) {
+        return FALSE;
+    }
+    return Bag_AddItem(Save_Bag_Get(SaveData_Get()), (u16)item, (u16)count, HEAP_ID_3);
+}
+
+int NitroPort_GameMoney(void) {
+    return (int)PlayerProfile_GetMoney(Save_PlayerData_GetProfile(SaveData_Get()));
+}
+
+void NitroPort_GameAddMoney(int amount) {
+    PlayerProfile_AddMoney(Save_PlayerData_GetProfile(SaveData_Get()), (u32)amount);
+}
+
+void NitroPort_GameHealParty(void) {
+    HealParty(player_party());
+}
+
+int NitroPort_GameRepelSteps(void) {
+    return *RoamerSave_GetRepelAddr(Save_Roamers_Get(SaveData_Get()));
+}
+
+void NitroPort_GameSetRepelSteps(int steps) {
+    *RoamerSave_GetRepelAddr(Save_Roamers_Get(SaveData_Get())) = (u8)steps;
 }
