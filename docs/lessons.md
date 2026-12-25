@@ -248,7 +248,9 @@ layer vendored from hgss-3ds. The work so far, in order:
 5. Every cache needs an exact validity check and a verify mode.
 6. After any build-system change, rerun intro, Goldenrod (with save) and input.
 7. After touching a hot loop, check its size with `nm -S` (16 KiB I-cache).
-   After large changes to hot code, renew `tools/game/hot_order.ld`.
+   After large changes to hot code, and after every engine update that touches
+   it, renew `tools/game/hot_order.ld`. A renamed function drops off that list
+   without an error, and no picture test shows it (pndse's `docs/link-order.md`).
 8. One Azahar harness at a time.
 9. After touching the sound mixer, run pndse's `tests/native/sound_arm.py`
    (bit-exact against `HEAD`) and `tests/native/check_hotpaths.py` before
