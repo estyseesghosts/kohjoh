@@ -1,12 +1,8 @@
 # Project status
 
-2026-12-24: **retrain `tools/game/hot_order.ld` with the next engine update.**
-pndse `08d7f13` (display capture for Gen V) is not in `engine/` yet. Built with
-it, the pictures of the south route, a battle and the title are identical in
-LOTUS, but the cache model counts 7 to 8% more instruction-cache misses and about
-0.7% more instructions per picture, on whole runs with the current order. Most of
-it is code that moved, so a new order should win most of it back. The steps are
-in pndse's `docs/link-order.md`. **O3DS_UNTESTED.**
+2026-12-25: `engine/` synced to pndse `a199c2e0`, which includes the
+`MTX_PUSH` new-game crash fix. `tools/game/hot_order.ld` was retrained on the
+new engine layout and the four 0.1.1 release builds were made from it.
 
 2026-12-23: the engine moved to its own repository,
 [pndse](https://github.com/estyseesghosts/pndse), and `engine/` is now a copy
