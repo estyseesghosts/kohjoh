@@ -1,0 +1,227 @@
+From ec48d41ce2a482bc0d1f53a1266d9cc52f14870b Mon Sep 17 00:00:00 2001
+From: terezi <jules@foxtails.me>
+Date: Mon, 28 Dec 2026 09:35:58 -0500
+Subject: [PATCH] gate field simulation tasks while the port menu is open
+ (SDK_PORT_3DS)
+
+---
+ include/sys_task.h               |  9 ++++++++-
+ src/field/field_3d_object_task.c |  2 +-
+ src/field_system.c               | 12 ++++++++++--
+ src/main.c                       | 16 ++++++++++++----
+ src/palette.c                    |  8 ++++++++
+ src/sys_task.c                   | 18 ++++++++++++++++--
+ src/system.c                     |  2 +-
+ 7 files changed, 56 insertions(+), 11 deletions(-)
+
+diff --git a/include/sys_task.h b/include/sys_task.h
+index a24ed5c..4fea78b 100644
+--- a/include/sys_task.h
++++ b/include/sys_task.h
+@@ -15,6 +15,10 @@ struct SysTask {
+     void *data;
+     SysTaskFunc func;
+     u32 runNow;
++#ifdef SDK_PORT_3DS
++    /* Menu support tasks keep ticking while field simulation is held. */
++    u8 runsWhileMenuOpen;
++#endif
+ };
+ 
+ struct SysTaskQueue {
+@@ -28,7 +32,7 @@ struct SysTaskQueue {
+     SysTask *nextTask;
+ };
+ 
+-void SysTaskQueue_RunTasks(SysTaskQueue *queue);
++void SysTaskQueue_RunTasks(SysTaskQueue *queue, BOOL skipSimulation);
+ u32 SysTaskQueue_GetArenaSize(u32 num);
+ SysTaskQueue *SysTaskQueue_PlacementNew(u32 num, void *p_mem);
+ void *SysTask_GetData(SysTask *task);
+@@ -36,5 +40,8 @@ SysTask *SysTaskQueue_InsertTask(SysTaskQueue *queue, SysTaskFunc func, void *ar
+ void SysTask_SetFunc(SysTask *task, SysTaskFunc func);
+ BOOL SysTask_Unlink(SysTask *task);
+ u32 SysTask_GetPriority(SysTask *task);
++#ifdef SDK_PORT_3DS
++void SysTask_SetRunsWhileMenuOpen(SysTask *task);
++#endif
+ 
+ #endif // POKEHEARTGOLD_SYS_TASK_H
+diff --git a/src/field/field_3d_object_task.c b/src/field/field_3d_object_task.c
+index f815e07..a98ce80 100644
+--- a/src/field/field_3d_object_task.c
++++ b/src/field/field_3d_object_task.c
+@@ -36,7 +36,7 @@ void Field3dObjectTaskManager_Delete(Field3dObjectTaskManager *manager) {
+ }
+ 
+ void Field3dObjectTaskManager_RunDrawTasks(Field3dObjectTaskManager *manager) {
+-    SysTaskQueue_RunTasks(manager->taskQueue);
++    SysTaskQueue_RunTasks(manager->taskQueue, FALSE);
+ }
+ 
+ static void Task_Field3dObject_Update(SysTask *task, void *taskData) {
+diff --git a/src/field_system.c b/src/field_system.c
+index 84465d9..8c2f37f 100644
+--- a/src/field_system.c
++++ b/src/field_system.c
+@@ -29,6 +29,7 @@
+ #include "encounter.h"
+ #include "task.h"
+ #include <nitro_port_debug.h>
++#include <nitro_port_menu.h>
+ #endif
+ 
+ FS_EXTERN_OVERLAY(intro_title);
+@@ -215,9 +216,16 @@ static void FieldSystem_PortDebugBattle(FieldSystem *fieldSystem) {
+ 
+ static BOOL FieldSystem_Main(FieldSystem *fieldSystem) {
+ #ifdef SDK_PORT_3DS
+-    FieldSystem_PortDebugBattle(fieldSystem);
+-#endif
++    /* The port's menu is a TaskManager task in fieldSystem->taskman, so keep
++     * the task chain and sub-screen overlays running while holding field
++     * control and player input until the menu closes. */
++    if (!NitroPort_MenuIsOpen()) {
++        FieldSystem_PortDebugBattle(fieldSystem);
++        FieldSystem_Control(fieldSystem);
++    }
++#else
+     FieldSystem_Control(fieldSystem);
++#endif
+     if (FieldSystem_RunTaskFrame(fieldSystem) == TRUE) {
+         if (fieldSystem->mapSystems) {
+             FieldSystem_SendBottomScreenEvent(fieldSystem, 0, 0);
+diff --git a/src/main.c b/src/main.c
+index 3c0b3a1..7ee480d 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -46,6 +46,7 @@ static void ShowCommunicationErrorAndReset(u32 resetParam, int errorScreen);
+ static BOOL IsLinkModeWithSoftResetCancel(int linkMode);
+ 
+ #ifdef SDK_PORT_3DS
++#include <nitro_port_menu.h>
+ void NitroPort_VBlankWorkDone(void);
+ #endif
+ 
+@@ -110,8 +111,15 @@ void NitroMain(void) {
+             OS_GetTick();
+             Main_RunOverlayManager();
+             OS_GetTick();
+-            SysTaskQueue_RunTasks(gSystem.mainTaskQueue);
+-            SysTaskQueue_RunTasks(gSystem.printTaskQueue);
++#ifdef SDK_PORT_3DS
++            /* The menu task runs inside Main_RunOverlayManager; hold only the
++             * field/simulation SysTasks until the player closes the menu. */
++            SysTaskQueue_RunTasks(gSystem.mainTaskQueue, NitroPort_MenuIsOpen() != 0);
++            SysTaskQueue_RunTasks(gSystem.printTaskQueue, FALSE);
++#else
++            SysTaskQueue_RunTasks(gSystem.mainTaskQueue, FALSE);
++            SysTaskQueue_RunTasks(gSystem.printTaskQueue, FALSE);
++#endif
+             if (!gSystem.frameCounter) {
+                 OS_WaitIrq(TRUE, OS_IE_VBLANK);
+                 gSystem.vblankCounter++;
+@@ -120,7 +128,7 @@ void NitroMain(void) {
+         GF_RTC_UpdateOnFrame();
+         IGTCounter_Update();
+         Handle3DBufferSwapRequest();
+-        SysTaskQueue_RunTasks(gSystem.printTaskQueue);
++        SysTaskQueue_RunTasks(gSystem.printTaskQueue, FALSE);
+         OS_WaitIrq(TRUE, OS_IE_VBLANK);
+         gSystem.vblankCounter++;
+         gSystem.frameCounter = 0;
+@@ -130,7 +138,7 @@ void NitroMain(void) {
+             gSystem.vBlankIntr(gSystem.vBlankIntrArg);
+         }
+         DoSoundUpdateFrame();
+-        SysTaskQueue_RunTasks(gSystem.vwaitTaskQueue);
++        SysTaskQueue_RunTasks(gSystem.vwaitTaskQueue, FALSE);
+ #ifdef SDK_PORT_3DS
+         // The DS state is now what the DS displays for the next field:
+         // the port publishes the frame here (one coherent snapshot).
+diff --git a/src/palette.c b/src/palette.c
+index 805fdf4..f285079 100644
+--- a/src/palette.c
++++ b/src/palette.c
+@@ -149,7 +149,11 @@ u8 PaletteData_BeginPaletteFade(PaletteData *data, u16 toSelect, u16 opaqueBit,
+             data->callbackFlag = TRUE;
+             data->selectedFlag = 1;
+             data->forceExit = FALSE;
++#ifdef SDK_PORT_3DS
++            SysTask_SetRunsWhileMenuOpen(SysTask_CreateOnMainQueue(SysTask_TimedPaletteFade, data, -2));
++#else
+             SysTask_CreateOnMainQueue(SysTask_TimedPaletteFade, data, -2);
++#endif
+         }
+     }
+ 
+@@ -182,7 +186,11 @@ u8 PaletteData_ForceBeginPaletteFade(PaletteData *data, u16 toSelect, u16 opaque
+             data->callbackFlag = TRUE;
+             data->selectedFlag = 1;
+             data->forceExit = FALSE;
++#ifdef SDK_PORT_3DS
++            SysTask_SetRunsWhileMenuOpen(SysTask_CreateOnMainQueue(SysTask_TimedPaletteFade, data, -2));
++#else
+             SysTask_CreateOnMainQueue(SysTask_TimedPaletteFade, data, -2);
++#endif
+         }
+     }
+ 
+diff --git a/src/sys_task.c b/src/sys_task.c
+index 771c952..55cae68 100644
+--- a/src/sys_task.c
++++ b/src/sys_task.c
+@@ -15,6 +15,9 @@ void SysTaskQueue_InitTask(SysTaskQueue *queue, SysTask *task) {
+     task->priority = 0;
+     task->data = NULL;
+     task->func = NULL;
++#ifdef SDK_PORT_3DS
++    task->runsWhileMenuOpen = 0;
++#endif
+ }
+ 
+ void SysTaskQueue_InitStack(SysTaskQueue *queue) {
+@@ -77,13 +80,18 @@ void SysTaskQueue_Init(SysTaskQueue *queue) {
+     queue->runningTask = queue->headSentinel.next;
+ }
+ 
+-void SysTaskQueue_RunTasks(SysTaskQueue *queue) {
++void SysTaskQueue_RunTasks(SysTaskQueue *queue, BOOL skipSimulation) {
+     if (!queue->isInsertingTask) {
+         queue->runningTask = queue->headSentinel.next;
+         while (queue->runningTask != &queue->headSentinel) {
+             queue->nextTask = queue->runningTask->next;
+             if (!queue->runningTask->runNow) {
+-                if (queue->runningTask->func != NULL) {
++#ifdef SDK_PORT_3DS
++                const BOOL held = skipSimulation && !queue->runningTask->runsWhileMenuOpen;
++#else
++                const BOOL held = FALSE;
++#endif
++                if (!held && queue->runningTask->func != NULL) {
+                     queue->runningTask->func(queue->runningTask, queue->runningTask->data);
+                 }
+             } else {
+@@ -164,3 +172,9 @@ void *SysTask_GetData(SysTask *task) {
+ u32 SysTask_GetPriority(SysTask *task) {
+     return task->priority;
+ }
++
++#ifdef SDK_PORT_3DS
++void SysTask_SetRunsWhileMenuOpen(SysTask *task) {
++    task->runsWhileMenuOpen = 1;
++}
++#endif
+diff --git a/src/system.c b/src/system.c
+index fe3e4cb..68816ea 100644
+--- a/src/system.c
++++ b/src/system.c
+@@ -24,7 +24,7 @@ void ApplyButtonModeToInput(void);
+ void VBlankCB_DmaTasksFramecounter(void) {
+     OS_SetIrqCheckFlag(OS_IE_VBLANK);
+     MI_WaitDma(GX_DEFAULT_DMAID);
+-    SysTaskQueue_RunTasks(gSystem.vblankTaskQueue);
++    SysTaskQueue_RunTasks(gSystem.vblankTaskQueue, FALSE);
+     gSystem.frameCounter++;
+ }
+ 
