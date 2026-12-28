@@ -63,7 +63,9 @@ def main():
             sys.exit(good.stderr)
         for marker in ("PASS shaymin: full boxes", "PASS shaymin: deposited copy",
                        "PASS shaymin: warp/mail", "PASS menu: OOM", "PASS repel: OOM",
-                       "PASS repel: normal completion", "PASS repel: task destruction"):
+                       "PASS repel: normal completion", "PASS repel: task destruction",
+                       "PASS menu: normal close", "PASS menu: task destruction",
+                       "PASS menu: destruction in screen", "PASS menu: screen return"):
             assert marker in good.stdout, f"missing {marker}"
     print("k3_glue_test.py: PASS")
 

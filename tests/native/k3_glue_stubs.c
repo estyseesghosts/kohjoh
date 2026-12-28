@@ -51,6 +51,9 @@ int k3_menu_closed;
 int k3_terminated;
 int k3_pause_calls;
 int k3_destroy_calls;
+int k3_live_screens;
+int k3_menu_action;
+int k3_app_running;
 
 const SaveData *k3_save(void) { return &s_save; }
 TaskManager *k3_task(void) { return s_task_chain; }
@@ -89,6 +92,9 @@ void k3_reset(void) {
     k3_live_allocs = k3_live_strings = k3_live_menus = k3_live_windows = 0;
     k3_map_objects_paused = k3_task_created = k3_menu_open = 0;
     k3_repel_used_item = k3_menu_closed = k3_terminated = k3_pause_calls = k3_destroy_calls = 0;
+    k3_live_screens = 0;
+    k3_menu_action = 0;
+    k3_app_running = 1;
     /* A default party: Sky Forme Shaymin plus a healthy second fighter. */
     s_save.party.count = 2;
     s_save.party.mons[0].exists = TRUE;
@@ -292,7 +298,10 @@ void k3_destroy_task_chain(void) {
         free(task);
     }
 }
-BOOL FieldSystem_ApplicationIsRunning(FieldSystem *field) { (void)field; return TRUE; }
+BOOL FieldSystem_ApplicationIsRunning(FieldSystem *field) {
+    (void)field;
+    return k3_app_running != 0;
+}
 enum PlayerMoveState PlayerAvatar_GetPlayerMoveState(PlayerAvatar *avatar) {
     (void)avatar;
     return PLAYER_MOVE_STATE_NONE;
@@ -428,7 +437,9 @@ BOOL PlaySE(u16 sndseq) { (void)sndseq; return TRUE; }
 void NitroPort_Terminate(void) { k3_terminated = 1; }
 void NitroPort_UseItemNext(int item) { (void)item; }
 int NitroPort_MenuClose(void) { k3_menu_closed = 1; return 1; }
-int NitroPort_MenuPress(int key) { return key; }
+int NitroPort_MenuPress(int key) {
+    return k3_menu_action != 0 ? k3_menu_action : key;
+}
 int NitroPort_MenuSlot(void) { return 0; }
 int NitroPort_MenuItem(void) { return 0; }
 void NitroPort_MenuTitle(unsigned short out[NITRO_PORT_MENU_TEXT]) { memset(out, 0, 32 * sizeof(unsigned short)); }
@@ -443,22 +454,28 @@ void CallTask_NamingScreen(TaskManager *taskman, int mode, int species, int leng
     (void)taskman; (void)mode; (void)species; (void)length; (void)slot; (void)name; (void)outState;
 }
 MoveRelearnerArgs *MoveRelearner_New(int heapID) {
-    (void)heapID;
-    return calloc(1, sizeof(MoveRelearnerArgs));
+    ++k3_live_screens;
+    return Heap_Alloc(heapID, sizeof(MoveRelearnerArgs));
 }
 u16 *MoveRelearner_GetEligibleLevelUpMoves(Pokemon *mon, int heapID) {
-    (void)mon; (void)heapID;
-    return calloc(4, sizeof(u16));
+    (void)mon;
+    return Heap_Alloc(heapID, 4 * sizeof(u16));
 }
 void MoveRelearner_LaunchApp(FieldSystem *field, MoveRelearnerArgs *args) {
     (void)field; (void)args;
 }
-void MoveRelearner_Delete(MoveRelearnerArgs *args) { free(args); }
+void MoveRelearner_Delete(MoveRelearnerArgs *args) {
+    if (args != NULL) {
+        --k3_live_screens;
+    }
+    Heap_Free(args);
+}
 int MoveSelectionResult_GetMoveSlot(void *screen) { (void)screen; return -1; }
 void PCBox_LaunchApp(FieldSystem *field, PCBoxArgs *args) { (void)field; (void)args; }
 void *LearnForgetMove_LaunchApp(int heapID, FieldSystem *field, u8 slot, int a) {
-    (void)heapID; (void)field; (void)slot; (void)a;
-    return calloc(1, 4);
+    (void)field; (void)slot; (void)a;
+    ++k3_live_screens;
+    return Heap_Alloc(heapID, 4);
 }
 
 /* ---- engine hooks the port glue calls ---- */

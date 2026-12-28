@@ -50,6 +50,8 @@ typedef struct {
     void *screen;   /* what the open screen was given */
     u16 *moves;     /* the list the move relearner reads */
     u16 name_state; /* the naming screen's answer; the name is already set */
+    BOOL paused;
+    BOOL window_open;
 } field_menu;
 
 /* Free on the text layer while no message is up. */
@@ -107,13 +109,17 @@ static void show(FieldSystem *field, field_menu *menu) {
     AddWindowParameterized(field->bgConfig, &menu->window, GF_BG_LYR_MAIN_3, WINDOW_LEFT,
                            WINDOW_TOP, WINDOW_WIDTH, WINDOW_HEIGHT, TEXT_PALETTE, WINDOW_TILE);
     DrawFrameAndWindow1(&menu->window, TRUE, FRAME_TILE, FRAME_PALETTE);
+    menu->window_open = TRUE;
     draw(menu);
     menu->state = MENU_SHOWN;
 }
 
 static void hide(field_menu *menu) {
-    EraseFrameAndWindow1(&menu->window, FALSE);
-    RemoveWindow(&menu->window);
+    if (menu->window_open) {
+        EraseFrameAndWindow1(&menu->window, FALSE);
+        RemoveWindow(&menu->window);
+        menu->window_open = FALSE;
+    }
 }
 
 /* ------------------------------------------------------- the game's screens */
@@ -170,27 +176,64 @@ static void open_screen(FieldSystem *field, field_menu *menu) {
     }
 }
 
-/* Tells the engine what came of the screen, and frees what it was given. */
-static void finish_screen(field_menu *menu) {
-    int move = -1;
-
+/* Frees whatever the open game screen owns. `move` receives the forgotten
+ * move slot on normal completion, or NULL on task-chain destruction. */
+static void free_screen(field_menu *menu, int *move) {
+    if (move != NULL) {
+        *move = -1;
+    }
     switch (menu->action) {
     case NITRO_PORT_MENU_RENAME:
         break;
     case NITRO_PORT_MENU_RELEARN:
-        MoveRelearner_Delete(menu->screen);
+        if (menu->screen != NULL) {
+            MoveRelearner_Delete(menu->screen);
+            menu->screen = NULL;
+        }
         Heap_Free(menu->moves);
+        menu->moves = NULL;
         break;
     case NITRO_PORT_MENU_FORGET:
-        move = MoveSelectionResult_GetMoveSlot(menu->screen);
-        move = move < MAX_MON_MOVES ? move : -1;
-        Heap_Free(menu->screen);
+        if (move != NULL && menu->screen != NULL) {
+            const int slot = MoveSelectionResult_GetMoveSlot(menu->screen);
+            *move = slot < MAX_MON_MOVES ? slot : -1;
+        }
+        if (menu->screen != NULL) {
+            Heap_Free(menu->screen);
+            menu->screen = NULL;
+        }
         break;
     default:
-        Heap_Free(menu->screen);
+        if (menu->screen != NULL) {
+            Heap_Free(menu->screen);
+            menu->screen = NULL;
+        }
         break;
     }
+}
+
+/* Tells the engine what came of the screen, and frees what it was given. */
+static void finish_screen(field_menu *menu) {
+    int move = -1;
+
+    free_screen(menu, &move);
     NitroPort_MenuReturned(move);
+}
+
+/* Idempotent: safe on both normal completion and task-chain destruction.
+ * The env itself is freed by destroy_env once, after this returns. */
+static void release_menu(FieldSystem *field, field_menu *menu) {
+    hide(menu);
+    free_screen(menu, NULL);
+    if (menu->paused) {
+        MapObjectManager_UnpauseAllMovement(field->mapObjectManager);
+        menu->paused = FALSE;
+    }
+}
+
+static void destroy_env(TaskManager *task, void *env) {
+    release_menu(TaskManager_GetFieldSystem(task), env);
+    Heap_Free(env);
 }
 
 /* ---------------------------------------------------------------- the task */
@@ -224,6 +267,7 @@ static BOOL menu_task(TaskManager *task) {
     switch (menu->state) {
     case MENU_PAUSE:
         if (NitroPort_PauseField(field)) {
+            menu->paused = TRUE;
             PlaySE(SEQ_SE_DP_WIN_OPEN);
             show(field, menu);
         }
@@ -243,13 +287,12 @@ static BOOL menu_task(TaskManager *task) {
             answer == NITRO_PORT_MENU_QUIT) {
             const int item = answer == NITRO_PORT_MENU_USE_ITEM ? NitroPort_MenuItem() : 0;
             NitroPort_MenuClose();
-            MapObjectManager_UnpauseAllMovement(field->mapObjectManager);
-            Heap_Free(menu);
+            release_menu(field, menu);
             NitroPort_UseItemNext(item);
             if (answer == NITRO_PORT_MENU_QUIT) {
                 NitroPort_Terminate();
             }
-            return TRUE;
+            return TRUE; /* FieldSystem_RunTaskFrame calls destroy_env to free menu. */
         }
         menu->action = answer;
         if (answer == NITRO_PORT_MENU_RENAME) {
@@ -301,6 +344,9 @@ int NitroPort_GameOpenMenu(void *field_system) {
         return FALSE;
     }
     MI_CpuClear8(menu, sizeof(*menu));
-    FieldSystem_CreateTask(field, menu_task, menu);
+    TaskManager *task = FieldSystem_CreateTask(field, menu_task, menu);
+    if (task != NULL) {
+        TaskManager_SetEnvDestroy(task, destroy_env);
+    }
     return TRUE;
 }

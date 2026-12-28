@@ -3,6 +3,7 @@
  * Compiled against the REAL src/game port files (or their pre-fix mutants)
  * with tests/native/hgss_glue_stubs replacing the decomp API. */
 #include "game_api.h"
+#include "global.h"
 
 #include <assert.h>
 #include <setjmp.h>
@@ -33,7 +34,8 @@ void k3_destroy_task_chain(void);
 extern int k3_oom, k3_boxes_free, k3_in_warp, k3_print_finished, k3_menu_answer,
     k3_pause_field, k3_live_allocs, k3_live_strings, k3_live_menus, k3_live_windows,
     k3_map_objects_paused, k3_task_created, k3_menu_open, k3_repel_used_item,
-    k3_menu_closed, k3_terminated, k3_pause_calls, k3_destroy_calls;
+    k3_menu_closed, k3_terminated, k3_pause_calls, k3_destroy_calls,
+    k3_live_screens, k3_menu_action, k3_app_running;
 
 static jmp_buf s_crash;
 static const char *s_scenario;
@@ -182,6 +184,88 @@ static void repel_teardown_on_destroy(void) {
     puts("PASS repel: task destruction releases env, menu, window and pause");
 }
 
+/* ------------------------------------------------------ Menu teardown */
+
+/* Open the menu and let its first (MENU_PAUSE) frame run. */
+static void menu_shown(void) {
+    k3_reset();
+    k3_menu_open = 1;
+    assert(NitroPort_GameOpenMenu(k3_field()) == TRUE);
+    assert(k3_task_created == 1);
+    assert(k3_run_task_frame() == FALSE);
+    assert(k3_map_objects_paused == 1);
+    assert(k3_live_windows == 1);
+    assert(k3_live_allocs == 1);
+}
+
+static void menu_normal_completion(void) {
+    scenario("menu: closing frees env, window and pause");
+    menu_shown();
+    gSystem.newKeys = PAD_BUTTON_SELECT;
+    assert(k3_run_task_frame() == TRUE);
+    assert(k3_task() == NULL);
+    assert(k3_destroy_calls == 1);
+    assert(k3_menu_closed == 1);
+    assert(k3_map_objects_paused == 0);
+    assert(k3_live_allocs == 0);
+    assert(k3_live_windows == 0);
+    puts("PASS menu: normal close frees env, window and pause");
+}
+
+static void menu_teardown_on_destroy(void) {
+    scenario("menu: task destruction frees env, window and pause");
+    menu_shown();
+    /* Warp or battle teardown destroys the task chain without a button. */
+    k3_destroy_task_chain();
+    assert(k3_destroy_calls == 1);
+    assert(k3_map_objects_paused == 0);
+    assert(k3_live_allocs == 0);
+    assert(k3_live_windows == 0);
+    assert(k3_menu_closed == 0);
+    puts("PASS menu: task destruction releases env, window and pause");
+}
+
+static void menu_destroy_in_screen(void) {
+    scenario("menu: destruction inside a game screen frees screen, moves and env");
+    menu_shown();
+    k3_menu_action = NITRO_PORT_MENU_RELEARN;
+    gSystem.newKeys = PAD_BUTTON_A;
+    assert(k3_run_task_frame() == FALSE); /* MENU_SHOWN -> MENU_LEAVE, hides window */
+    assert(k3_live_windows == 0);
+    assert(k3_run_task_frame() == FALSE); /* MENU_LEAVE -> MENU_IN_SCREEN */
+    assert(k3_live_screens == 1);
+    assert(k3_live_allocs == 3); /* menu env + screen + moves */
+    k3_destroy_task_chain();
+    assert(k3_destroy_calls == 1);
+    assert(k3_live_allocs == 0);
+    assert(k3_live_screens == 0);
+    assert(k3_live_windows == 0);
+    assert(k3_map_objects_paused == 0);
+    puts("PASS menu: destruction in screen releases screen, moves and env");
+}
+
+static void menu_return_from_screen(void) {
+    scenario("menu: returning from a screen keeps the teardown idempotent");
+    menu_shown();
+    k3_menu_action = NITRO_PORT_MENU_RELEARN;
+    gSystem.newKeys = PAD_BUTTON_A;
+    assert(k3_run_task_frame() == FALSE); /* MENU_LEAVE */
+    assert(k3_run_task_frame() == FALSE); /* MENU_IN_SCREEN */
+    k3_app_running = 0;
+    assert(k3_run_task_frame() == FALSE); /* MENU_IN_SCREEN -> MENU_RETURN */
+    assert(k3_run_task_frame() == FALSE); /* MENU_RETURN: finish_screen */
+    assert(k3_live_screens == 0);
+    assert(k3_run_task_frame() == FALSE); /* MENU_BACK: show */
+    assert(k3_live_windows == 1);
+    gSystem.newKeys = PAD_BUTTON_SELECT;
+    assert(k3_run_task_frame() == TRUE); /* close */
+    assert(k3_destroy_calls == 1);
+    assert(k3_live_allocs == 0);
+    assert(k3_live_windows == 0);
+    assert(k3_map_objects_paused == 0);
+    puts("PASS menu: screen return and close leave no live resources");
+}
+
 int main(void) {
     signal(SIGSEGV, crash_handler);
     signal(SIGBUS, crash_handler);
@@ -192,6 +276,10 @@ int main(void) {
     repel_oom();
     repel_normal_completion();
     repel_teardown_on_destroy();
+    menu_normal_completion();
+    menu_teardown_on_destroy();
+    menu_destroy_in_screen();
+    menu_return_from_screen();
     puts("k3_glue_test: PASS");
     return 0;
 }
