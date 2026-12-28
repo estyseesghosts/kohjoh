@@ -1,0 +1,21 @@
+#ifndef K3_STUB_CONSTANTS_POKEMON_H
+#define K3_STUB_CONSTANTS_POKEMON_H
+/* pokeheartgold/include/constants/pokemon.h:162-239,324-335,428; constants/heap.h */
+#define MON_DATA_PERSONALITY 0
+#define MON_DATA_CHECKSUM_FAILED 3
+#define MON_DATA_SPECIES 5
+#define MON_DATA_HELD_ITEM 6
+#define MON_DATA_NICKNAME 11
+#define MON_DATA_IS_EGG 76
+#define MON_DATA_LEVEL 161
+#define MON_DATA_HP 163
+#define MON_DATA_MAX_HP 164
+#define MON_DATA_SPECIES_EXISTS 172
+#define SHAYMIN_LAND 0
+#define HEAP_ID_3 3
+#define HEAP_ID_FIELD1 4
+#define HEAP_ID_FIELD2 11
+#define HEAP_ID_FIELD3 32
+#define MAX_MON_MOVES 4
+#define POKEMON_NAME_LENGTH 10
+#endif

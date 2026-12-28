@@ -127,7 +127,9 @@ static BOOL ask_task(TaskManager *task) {
 void NitroPort_GameAskRepel(void *field_system, int item) {
     FieldSystem *field = field_system;
     repel_question *ask = Heap_AllocAtEnd(HEAP_ID_FIELD2, sizeof(*ask));
-
+    if (ask == NULL) {
+        return;
+    }
     MI_CpuClear8(ask, sizeof(*ask));
     ask->item = item;
     FieldSystem_CreateTask(field, ask_task, ask);

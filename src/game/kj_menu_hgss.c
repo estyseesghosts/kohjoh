@@ -297,6 +297,9 @@ int NitroPort_GameOpenMenu(void *field_system) {
         return FALSE;
     }
     field_menu *menu = Heap_AllocAtEnd(HEAP_ID_FIELD2, sizeof(*menu));
+    if (menu == NULL) {
+        return FALSE;
+    }
     MI_CpuClear8(menu, sizeof(*menu));
     FieldSystem_CreateTask(field, menu_task, menu);
     return TRUE;

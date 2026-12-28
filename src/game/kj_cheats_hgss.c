@@ -82,9 +82,13 @@ int NitroPort_GameBoxMon(int slot) {
         ItemIdIsMail((u16)GetMonData(mon, MON_DATA_HELD_ITEM, NULL))) {
         return FALSE;
     }
-    Mon_UpdateShayminForm(mon, SHAYMIN_LAND);
-    if (!PCStorage_PlaceMonInFirstEmptySlotInAnyBox(SaveArray_PCStorage_Get(save),
-                                                    Mon_GetBoxMon(mon))) {
+    /* The decomp copies into a scratch BoxPokemon first (pc_box.c:
+     * PCBox_MovePartyMonToOtherBox) so a full PC cannot leave the live party
+     * mon turned from Sky Forme into Land Forme. PlaceMon copies by value. */
+    BoxPokemon deposited;
+    CopyPokemonToBoxPokemon(mon, &deposited);
+    BoxMon_UpdateShayminForm(&deposited, SHAYMIN_LAND);
+    if (!PCStorage_PlaceMonInFirstEmptySlotInAnyBox(SaveArray_PCStorage_Get(save), &deposited)) {
         return FALSE;
     }
     return Party_RemoveMon(party, slot);

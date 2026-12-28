@@ -1,0 +1,6 @@
+#ifndef K3_STUB_CONSTANTS_SNDSEQ_H
+#define K3_STUB_CONSTANTS_SNDSEQ_H
+#define SEQ_SE_DP_SELECT 0
+#define SEQ_SE_DP_CARD2 1
+#define SEQ_SE_DP_WIN_OPEN 2
+#endif
