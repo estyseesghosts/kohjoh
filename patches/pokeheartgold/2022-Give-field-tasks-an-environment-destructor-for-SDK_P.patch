@@ -1,0 +1,140 @@
+From e9ab43ec139361efab779d882595b8c7705de304 Mon Sep 17 00:00:00 2001
+From: terezi <jules@foxtails.me>
+Date: Mon, 28 Dec 2026 07:01:03 -0500
+Subject: [PATCH] Give field tasks an environment destructor for SDK_PORT_3DS
+
+---
+ include/task.h     | 13 +++++++++++++
+ src/field_system.c |  6 ++++++
+ src/task.c         | 38 +++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 56 insertions(+), 1 deletion(-)
+
+diff --git a/include/task.h b/include/task.h
+index c3a2dae..a6afc40 100644
+--- a/include/task.h
++++ b/include/task.h
+@@ -5,6 +5,12 @@
+ #include "script_manager.h"
+ 
+ typedef BOOL (*TaskFunc)(TaskManager *taskman);
++#ifdef SDK_PORT_3DS
++/* Called when a task's environment is about to be abandoned: normal completion,
++ * TaskManager_Jump, or teardown of the field's task chain on warp/battle exit.
++ * The task's func may never get another frame to clean up its own state. */
++typedef void (*TaskEnvDestroyFunc)(TaskManager *taskman, void *env);
++#endif
+ 
+ typedef struct TaskManagerBgGoTo {
+     u32 bgGoToId;
+@@ -25,6 +31,9 @@ struct TaskManager { // declared in field_system.h
+     void *ownedData;
+     FieldSystem *fieldSystem;
+     TaskManagerBgGoTo *bgGoTo; // size=4
++#ifdef SDK_PORT_3DS
++    TaskEnvDestroyFunc envDestroy;
++#endif
+ };
+ 
+ TaskManager *FieldSystem_CreateTask(FieldSystem *fieldSystem, TaskFunc taskFunc, void *env);
+@@ -40,5 +49,9 @@ FieldSystem *TaskManager_GetFieldSystem(TaskManager *taskManager);
+ void *TaskManager_GetEnvironment(TaskManager *taskManager);
+ u32 *TaskManager_GetStatePtr(TaskManager *taskManager);
+ u32 TaskManager_GetBgGoToId(TaskManager *taskManager);
++#ifdef SDK_PORT_3DS
++void TaskManager_SetEnvDestroy(TaskManager *taskManager, TaskEnvDestroyFunc destroy);
++void TaskManager_DestroyChain(TaskManager *taskManager);
++#endif
+ 
+ #endif // POKEHEARTGOLD_TASK_H
+diff --git a/src/field_system.c b/src/field_system.c
+index 84465d9..729dfd6 100644
+--- a/src/field_system.c
++++ b/src/field_system.c
+@@ -172,6 +172,12 @@ void FieldSystem_Delete(OverlayManager *man) {
+     PokedexResumeState_Free(fieldSystem->pokedexResumeState);
+     GearPhoneRingManager_Delete(fieldSystem->phoneRingManager);
+     Heap_Free(fieldSystem->processManager);
++#ifdef SDK_PORT_3DS
++    /* Warp and battle teardown can leave a task suspended without another
++     * frame: give every pending env its destructor before HEAP_ID_FIELD3 dies. */
++    TaskManager_DestroyChain(fieldSystem->taskman);
++    fieldSystem->taskman = NULL;
++#endif
+     OverlayManager_FreeData(man);
+     Heap_Destroy(HEAP_ID_89);
+     Heap_Destroy(HEAP_ID_FIELD2);
+diff --git a/src/task.c b/src/task.c
+index a4265ed..9f82045 100644
+--- a/src/task.c
++++ b/src/task.c
+@@ -14,6 +14,9 @@ static TaskManager *Task_New(FieldSystem *fieldSystem, TaskFunc taskFunc, void *
+     taskman->ownedData = NULL;
+     taskman->fieldSystem = fieldSystem;
+     taskman->bgGoTo = Heap_AllocAtEnd((enum HeapID)32, sizeof(TaskManagerBgGoTo));
++#ifdef SDK_PORT_3DS
++    taskman->envDestroy = NULL;
++#endif
+     return taskman;
+ }
+ 
+@@ -28,12 +31,18 @@ TaskManager *FieldSystem_CreateTask(FieldSystem *fieldSystem, TaskFunc taskFunc,
+ void TaskManager_Jump(TaskManager *taskman, TaskFunc taskFunc, void *env) {
+     taskman->func = taskFunc;
+     taskman->state = 0;
+-    taskman->env = env;
+     if (taskman->ownedData != NULL || taskman->ownedData != NULL) {
+         Heap_Free(taskman->ownedData);
+         taskman->unk10 = 0;
+         taskman->ownedData = NULL;
+     }
++#ifdef SDK_PORT_3DS
++    if (taskman->envDestroy != NULL) {
++        taskman->envDestroy(taskman, taskman->env);
++        taskman->envDestroy = NULL;
++    }
++#endif
++    taskman->env = env;
+ }
+ 
+ // Synchronously executes a new task, returning to the current task `taskman`
+@@ -54,6 +63,12 @@ BOOL FieldSystem_RunTaskFrame(FieldSystem *fieldSystem) {
+     }
+     while (fieldSystem->taskman->func(fieldSystem->taskman) == TRUE) {
+         prevTask = fieldSystem->taskman->prev;
++#ifdef SDK_PORT_3DS
++        if (fieldSystem->taskman->envDestroy != NULL) {
++            fieldSystem->taskman->envDestroy(fieldSystem->taskman,
++                                             fieldSystem->taskman->env);
++        }
++#endif
+         if (fieldSystem->taskman->ownedData != NULL) {
+             Heap_Free(fieldSystem->taskman->ownedData);
+         }
+@@ -130,3 +145,24 @@ u32 *TaskManager_GetStatePtr(TaskManager *taskManager) {
+ u32 TaskManager_GetBgGoToId(TaskManager *taskManager) {
+     return taskManager->bgGoTo->bgGoToId;
+ }
++
++#ifdef SDK_PORT_3DS
++void TaskManager_SetEnvDestroy(TaskManager *taskman, TaskEnvDestroyFunc destroy) {
++    taskman->envDestroy = destroy;
++}
++
++void TaskManager_DestroyChain(TaskManager *taskman) {
++    while (taskman != NULL) {
++        TaskManager *prev = taskman->prev;
++        if (taskman->envDestroy != NULL) {
++            taskman->envDestroy(taskman, taskman->env);
++        }
++        if (taskman->ownedData != NULL) {
++            Heap_Free(taskman->ownedData);
++        }
++        Heap_Free(taskman->bgGoTo);
++        Heap_Free(taskman);
++        taskman = prev;
++    }
++}
++#endif
+-- 
+2.56.1
+

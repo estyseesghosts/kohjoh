@@ -43,6 +43,8 @@ typedef struct {
     String *text;
     u8 printer;
     struct ListMenu2D *menu;
+    BOOL paused;
+    BOOL window_open;
 } repel_question;
 
 #define MENU_FRAME_TILE (1024 - (18 + 12) - 9)
@@ -67,6 +69,7 @@ static void open_message(FieldSystem *field, repel_question *ask) {
     ask->text = String_New(NITRO_PORT_TEXT_MAX, HEAP_ID_FIELD1);
     CopyU16ArrayToString(ask->text, letters);
     DialogBox_AddWindowToLayer3(field->bgConfig, &ask->window, GF_BG_LYR_MAIN_3);
+    ask->window_open = TRUE;
     DialogBox_LoadFrame(&ask->window, options);
     ask->printer = DialogBox_PrintMessage(&ask->window, ask->text, options, TRUE);
 }
@@ -80,6 +83,33 @@ static void use_repel(SaveData *save, int item) {
     PlaySE(SEQ_SE_DP_CARD2);
 }
 
+/* Idempotent: safe on both normal completion and task-chain destruction.
+ * The env itself is freed by destroy_env once, after this returns. */
+static void release_repel(FieldSystem *field, repel_question *ask) {
+    if (ask->menu != NULL) {
+        Clear2dMenuWindowAndDelete(ask->menu, HEAP_ID_FIELD1);
+        ask->menu = NULL;
+    }
+    if (ask->text != NULL) {
+        String_Delete(ask->text);
+        ask->text = NULL;
+    }
+    if (ask->window_open) {
+        ClearFrameAndWindow2(&ask->window, FALSE);
+        RemoveWindow(&ask->window);
+        ask->window_open = FALSE;
+    }
+    if (ask->paused) {
+        MapObjectManager_UnpauseAllMovement(field->mapObjectManager);
+        ask->paused = FALSE;
+    }
+}
+
+static void destroy_env(TaskManager *task, void *env) {
+    release_repel(TaskManager_GetFieldSystem(task), env);
+    Heap_Free(env);
+}
+
 static BOOL ask_task(TaskManager *task) {
     FieldSystem *field = TaskManager_GetFieldSystem(task);
     repel_question *ask = TaskManager_GetEnvironment(task);
@@ -89,6 +119,7 @@ static BOOL ask_task(TaskManager *task) {
         if (!NitroPort_PauseField(field)) {
             break;
         }
+        ask->paused = TRUE;
         PlaySE(SEQ_SE_DP_SELECT);
         open_message(field, ask);
         ask->state = ASK_PRINT;
@@ -96,6 +127,7 @@ static BOOL ask_task(TaskManager *task) {
     case ASK_PRINT:
         if (DialogBox_IsPrintFinished(ask->printer)) {
             String_Delete(ask->text);
+            ask->text = NULL;
             ask->state = ASK_OPEN_MENU;
         }
         break;
@@ -108,17 +140,15 @@ static BOOL ask_task(TaskManager *task) {
         break;
     case ASK_ANSWER: {
         const int answer = Handle2dMenuInput_DeleteOnFinish(ask->menu, HEAP_ID_FIELD1);
+        ask->menu = NULL;
         if (answer == LIST_NOTHING_CHOSEN) {
             break;
         }
         if (answer == 0) {
             use_repel(field->saveData, ask->item);
         }
-        ClearFrameAndWindow2(&ask->window, FALSE);
-        RemoveWindow(&ask->window);
-        MapObjectManager_UnpauseAllMovement(field->mapObjectManager);
-        Heap_Free(ask);
-        return TRUE;
+        release_repel(field, ask);
+        return TRUE; /* FieldSystem_RunTaskFrame calls destroy_env to free ask. */
     }
     }
     return FALSE;
@@ -132,5 +162,8 @@ void NitroPort_GameAskRepel(void *field_system, int item) {
     }
     MI_CpuClear8(ask, sizeof(*ask));
     ask->item = item;
-    FieldSystem_CreateTask(field, ask_task, ask);
+    TaskManager *task = FieldSystem_CreateTask(field, ask_task, ask);
+    if (task != NULL) {
+        TaskManager_SetEnvDestroy(task, destroy_env);
+    }
 }

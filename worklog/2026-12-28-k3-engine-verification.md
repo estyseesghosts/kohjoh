@@ -47,8 +47,9 @@ Kohjoh's shipping flags in `tools/game/hgss_target.py:17-24,153,223-225` are
 `NNS_FINALROM`, `SDK_PORT_3DS`, `PM_KEEP_ASSERTS` and the edition define
 (`HEARTGOLD` or `SOULSILVER`), with no dev or test macro. Once P1 adds a
 gate keyed on a dev-only macro, kohjoh's shipping build keeps it closed
-without port-side flag changes. Until then, a stray `sdmc:/3ds/kohjoh/script.txt`
-still takes over input and culling in shipping builds.
+without port-side flag changes. Until then, a stray
+`sdmc:/3ds/kohjoh/script.txt` still takes over input and culling in
+shipping builds.
 
 Seam map for the engine item: `main()` in `engine/src/app/main.c:294-300`
 should call `kj_script_load` only in a development build (or behind an explicit
