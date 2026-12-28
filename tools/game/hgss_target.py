@@ -214,12 +214,10 @@ def include_flags(root: Path, out: Path) -> list[str]:
 
 def ctr_cflags(options: BuildOptions, out: Path) -> list[str]:
     # These objects are the vendored pndse engine, not kohjoh's own sources.
-    # The 11e6fd53 pin declares kj_input_clear and kj_crash_uninstall at
-    # their call sites rather than in a shared header (crash.h is shared with
-    # host tools that have no libctru), which trips -Werror=missing-prototypes
-    # here. Keep the warning, do not let it fail a clean sync build.
+    # W2-9 declares kj_input_clear and kj_crash_uninstall in shared headers,
+    # so -Werror=missing-prototypes applies to a clean sync build.
     return ["-std=gnu11", "-O2", "-fno-ipa-icf", "-g", *FIRST_PARTY_WARNINGS, *SECTION_FLAGS,
-            "-Wno-unused-function", "-Wno-error=missing-prototypes",
+            "-Wno-unused-function",
             *ARM_FLAGS, *game_defines(options),
             *(["-DHGSS_PROFILE_OFF"] if profile_mode() == "off" else []),
             *[f"-D{d}" for d in options.defines],
