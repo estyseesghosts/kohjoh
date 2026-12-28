@@ -12,8 +12,9 @@ There is **no single version constant**. The version is:
 2. **The CIA version**: `-major 0 -minor 1 -micro 0` on the `makerom` line in
    [`tools/forwarder/Makefile`](../tools/forwarder/Makefile). Keep the
    three equal to the tag. This is the only version field in the
-   tree. The `.3dsx` files carry no version, only a commit id in the SMDH
-   title (see `smdh_names` in `tools/game/hgss_package.py`).
+   tree. The `.3dsx` files carry no version; their SMDH shows the edition's
+   real launcher name and icon from `assets/`, with the commit id in the
+   long description (see `smdh_names` in `tools/game/hgss_package.py`).
 
 So "bump the version" = edit that one Makefile line, commit, then tag. Edit it
 without changing line endings (the file has mixed CRLF/LF; `sed -i` rewrote a

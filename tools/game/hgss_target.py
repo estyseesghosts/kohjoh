@@ -25,19 +25,19 @@ PORT_DEFINES = ["-DSDK_ARM9", "-DSDK_TS", "-DSDK_4M", "-DSDK_CODE_ARM",
 
 #: The two games this tree builds. `define` is what the decomp's config.h
 #: reads (HEARTGOLD/SOULSILVER); `binary` names the linked program and the
-#: packaged .3dsx; `app` is the SMDH short name and the log banner.
+#: packaged .3dsx; `app` and `title` are the SMDH launcher names.
 GAMES = {
     "heartgold": {
         "define": "HEARTGOLD",
         "binary": "pokeheartgold",
-        "app": "pokeheartgold-3ds",
-        "title": "HeartGold on 3DS",
+        "app": "Kohjoh Gold",
+        "title": "Pokemon HeartGold for Nintendo 3DS",
     },
     "soulsilver": {
         "define": "SOULSILVER",
         "binary": "pokesoulsilver",
-        "app": "pokesoulsilver-3ds",
-        "title": "SoulSilver on 3DS",
+        "app": "Kohjoh Silver",
+        "title": "Pokemon SoulSilver for Nintendo 3DS",
     },
 }
 
