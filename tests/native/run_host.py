@@ -18,8 +18,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKED = ("-fsanitize=undefined", "-fsanitize-undefined-trap-on-error")
-SCRIPTS = ("test_hot_order.py", "test_lotus_buttons.py", "test_touch_tp.py",
-           "visibility_test.py")
+SCRIPTS = ("test_hot_order.py", "test_hot_order_map.py",
+           "test_lotus_buttons.py", "test_touch_tp.py", "visibility_test.py")
 
 
 def run(args, **kwargs):
