@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A3#12 host reproduction for kohjoh's saved RTC offset decoder.
 
-Compiles the SAME harness twice: once against @-'s src/game/kj_port_hgss.c
-(no decoder wired) and once against the working tree's port glue and
+Compiles the SAME harness twice: once against a mechanically derived pre-fix
+copy of @-'s src/game/kj_port_hgss.c (with the single .save_rtc_offset wiring
+line removed, asserted) and once against the working tree's real port glue and
 src/game/kj_rtc_hgss.c. Both drive the REAL upstream save code
 (build/upstream/src/sav_system_info.c and MATH_crc.c) and the REAL engine
 boot hook (engine/src/compat/nitro/src/port_arm7.c) with a fixed wall clock.
@@ -23,6 +24,8 @@ UPSTREAM = ROOT / "build" / "upstream"
 HARNESS = ROOT / "tests" / "native" / "k3_rtc_offset_test.c"
 DECODER = ROOT / "src" / "game" / "kj_rtc_hgss.c"
 PORT = ROOT / "src" / "game" / "kj_port_hgss.c"
+RTC_INCLUDE = '#include "kj_rtc_hgss.h"\n'
+RTC_WIRING = "    .save_rtc_offset = kj_hgss_save_rtc_offset,\n"
 
 # Minimal NitroSDK headers for compiling ONLY port_arm7.c against the host
 # harness (the harness itself uses the real patched SDK headers).
@@ -75,6 +78,23 @@ def build_flags():
     return flags
 
 
+def pre_fix_port(text: str) -> str:
+    """Derive the unwired pre-fix glue from @-'s real port source.
+
+    Once the decoder landed on main, @- itself already carries the wiring, so
+    reading @- verbatim would make the baseline build fail to link instead of
+    reproducing the NULL hook. Assert the exact wiring line is present, then
+    remove it and its include. Anything else is a hard stop, never a silent
+    mislabel.
+    """
+    lines = text.splitlines(keepends=True)
+    if lines.count(RTC_WIRING) != 1:
+        sys.exit("FAIL baseline: expected one .save_rtc_offset wiring line in @-'s "
+                 "src/game/kj_port_hgss.c")
+    return "".join(line for line in lines
+                   if line != RTC_WIRING and line != RTC_INCLUDE)
+
+
 def build(cc: str, tmp: Path, port_src: Path, with_decoder: bool, exe: Path):
     stubs = tmp / "stubs"
     stubs.mkdir(parents=True, exist_ok=True)
@@ -124,7 +144,7 @@ def main():
         if base.returncode != 0:
             sys.exit("FAIL baseline: cannot read @-'s src/game/kj_port_hgss.c")
         pre_port = tmp / "kj_port_hgss_pre.c"
-        pre_port.write_text(base.stdout, encoding="utf-8")
+        pre_port.write_text(pre_fix_port(base.stdout), encoding="utf-8")
 
         build(args.cc, tmp / "pre", pre_port, False, tmp / "rtc_pre")
         build(args.cc, tmp / "post", PORT, True, tmp / "rtc_post")
