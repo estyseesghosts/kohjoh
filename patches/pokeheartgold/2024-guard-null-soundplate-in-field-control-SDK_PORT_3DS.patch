@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: terezi <jules@foxtails.me>
+Date: Mon, 28 Dec 2026 13:00:00 -0500
+Subject: [PATCH] field: guard NULL soundplate when the avatar's map cell is not loaded (SDK_PORT_3DS)
+
+FieldSystem_GetSoundplateAt returns NULL when MapLoadManager_GetMapSlotAt
+reports that the avatar's window cell is not loaded. FieldSystem_ProcessSoundplateAtCoords
+passed that NULL straight into GetLocalSoundplateID, which read
+soundplateStruct->dataSize at offset 2 (far 0x00000002 on hardware) and aborted.
+Treat a NULL soundplate the same as no local plate: return -1 so the caller
+stops any stale environment sound and restores BGM volume.
+---
+ src/field/field_control.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/field/field_control.c b/src/field/field_control.c
+index 7175bde..dd8999a 100644
+--- a/src/field/field_control.c
++++ b/src/field/field_control.c
+@@ -1084,9 +1084,16 @@ static int GetLocalSoundplateID(const SoundplateStruct *soundplateStruct, int globalX, int globalZ) {
+ static int GetLocalSoundplateID(const SoundplateStruct *soundplateStruct, int globalX, int globalZ) {
+     int i;
+     int ret = -1;
+     int localX = globalX % 32;
+     int localZ = globalZ % 32;
+ 
++    /* FieldSystem_GetSoundplateAt returns NULL when the avatar's coordinate
++     * is outside the loaded map matrix; treat that as "no soundplate here"
++     * instead of dereferencing NULL at soundplateStruct->dataSize. */
++    if (soundplateStruct == NULL) {
++        return -1;
++    }
++
+     // Gets the highest-numbered local ID. Likely important because plates are overlaid.
+     for (i = 0; i < soundplateStruct->dataSize / 8; i++) {
+         if (soundplateStruct->soundplates[i].x <= localX && localX <= soundplateStruct->soundplates[i].xBounds
+-- 
+2.49.0
