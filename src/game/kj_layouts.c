@@ -5,9 +5,10 @@
  * (HGSS screens measured there on the same game data); the row kinds are
  * documented with kj_layout_row in kj_bridge.h. Index 0 of a screen is the
  * rows for engine A, index 1 for engine B. Only the engine on the top (wide)
- * screen uses its rows. Screens Kohjoh does not classify yet (Voltorb Flip,
- * Safari, berry pots, Scratch-Off, Geonet, Apricorn box, Unown report) keep
- * the DS picture until kj_screen.c names them (issue #17).
+ * screen uses its rows. The six backlog scenes from issue #17 (Hall of Fame,
+ * Mystery Gift, Poke Walker, Voltorb Flip, Safari, berry pots) now have
+ * scroll-safe edge fill; Scratch-Off, Geonet, Apricorn box and Unown report
+ * keep the DS picture until they are classified.
  */
 
 #include <stddef.h>
@@ -128,6 +129,20 @@ static const kj_layout_row EDGE_SIDES[] = {
     FILL(0xF, 0, 192, 256, 288, 255),
 };
 
+/* Issue #17 backlog scenes. Each app loads a 256x192 text BG screen on the
+ * top engine (HallOfFameShowcase_Init SUB1, MysteryGiftApp_InitBgLayers SUB1,
+ * PokewalkerApp_InitBgs SUB2 with SUB1 scrolling, VoltorbFlip_InitBgs SUB0,
+ * SafariAreaCustomizer_InitBgLayers SUB3 / SafariDecoration_InitBgLayers
+ * MAIN3, BerryPotsApp_SetupBgConfig SUB3). No ROM-derived tilemap or measured
+ * [wide art] hash is available host-side, so the rows continue the screen's
+ * own edge columns in scroll coordinates rather than guess a panel boundary
+ * or a side-rule hash. The real hashes and scene-specific row boundaries wait
+ * for the K5 LOTUS capture (debug: 0x80). */
+static const kj_layout_row BACKDROP_SIDES[] = {
+    FILL(0xF | KJ_LAYOUT_SCREEN, 0, 192, -32, 0, 0),
+    FILL(0xF | KJ_LAYOUT_SCREEN, 0, 192, 256, 288, 255),
+};
+
 /* Pokedex (both engines): column 255 is a dark border strip, so the right
  * side continues column 250 to match the left's red instead of the border. */
 static const kj_layout_row DEX_SIDES[] = {
@@ -170,6 +185,16 @@ static const screen_layout LAYOUTS[] = {
     {KJ_SCREEN_POKEDEX, {DEX_SIDES, DEX_SIDES}, {N(DEX_SIDES), N(DEX_SIDES)}},
     {KJ_SCREEN_PC_BOX, {NULL, PC_BOX_B}, {0, N(PC_BOX_B)}},
     {KJ_SCREEN_TRAINER_CARD, {TRAINER_CARD_A, NULL}, {N(TRAINER_CARD_A), 0}},
+    {KJ_SCREEN_HALL_OF_FAME, {NULL, BACKDROP_SIDES}, {0, N(BACKDROP_SIDES)}},
+    {KJ_SCREEN_MYSTERY_GIFT, {NULL, BACKDROP_SIDES}, {0, N(BACKDROP_SIDES)}},
+    {KJ_SCREEN_POKE_WALKER, {NULL, BACKDROP_SIDES}, {0, N(BACKDROP_SIDES)}},
+    {KJ_SCREEN_VOLTORB_FLIP, {NULL, BACKDROP_SIDES}, {0, N(BACKDROP_SIDES)}},
+    /* Two Safari Zone 2D apps flip the top engine: Area Customizer uses
+     * engine B, Decoration uses engine A. Both route to screen 30 until the
+     * hardware capture separates them. */
+    {KJ_SCREEN_SAFARI, {BACKDROP_SIDES, BACKDROP_SIDES},
+     {N(BACKDROP_SIDES), N(BACKDROP_SIDES)}},
+    {KJ_SCREEN_BERRY_POTS, {NULL, BACKDROP_SIDES}, {0, N(BACKDROP_SIDES)}},
 };
 
 void kj_layouts_for(uint32_t screen_id, kj_screen_state *state) {

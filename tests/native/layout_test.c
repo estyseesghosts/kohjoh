@@ -129,6 +129,41 @@ static void test_wrap(void) {
     }
 }
 
+/* #17 backlog scenes: host-side edge fill on each scene's top engine. */
+static void test_backlog(void) {
+    static const uint32_t ids[] = {
+        KJ_SCREEN_HALL_OF_FAME, KJ_SCREEN_MYSTERY_GIFT, KJ_SCREEN_POKE_WALKER,
+        KJ_SCREEN_VOLTORB_FLIP, KJ_SCREEN_SAFARI, KJ_SCREEN_BERRY_POTS,
+    };
+    kj_screen_state st;
+    int o[320];
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
+        memset(&st, 0, sizeof(st));
+        kj_layouts_for(ids[i], &st);
+        assert(st.row_count[0] > 0 || st.row_count[1] > 0);
+        for (int e = 0; e < 2; ++e) {
+            if (st.row_count[e] == 0) {
+                continue;
+            }
+            for (int w = 256; w <= 512; w += 256) {
+                for (int h = 0; h < 512; h += 37) {
+                    kj_layout_bg bg = {3, h, 0, w, 256};
+                    plan(st.rows[e], st.row_count[e], &bg, 50, o);
+                    for (int s = -32; s < 288; ++s) {
+                        assert(o[s + 32] != NONE);
+                    }
+                    for (int s = -32; s < 0; ++s) {
+                        assert(o[s + 32] == 0);
+                    }
+                    for (int s = 256; s < 288; ++s) {
+                        assert(o[s + 32] == 255);
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void test_tables(void) {
     kj_screen_state st;
     memset(&st, 0, sizeof(st));
@@ -170,6 +205,7 @@ int main(void) {
     test_screen_fill_scrolled();
     test_wrap();
     test_tables();
+    test_backlog();
     puts("layout_test: ok");
     return 0;
 }

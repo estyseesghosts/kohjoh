@@ -29,8 +29,12 @@ typedef int (*app_fn)(void *, int *);
     X(gApp_MainMenu, KJ_SCREEN_MAIN_MENU)                                                          \
     X(gApplication_OakSpeech, KJ_SCREEN_OAK_SPEECH)                                                \
     X(gOverlayTemplate_PartyMenu, KJ_SCREEN_PARTY)                                                 \
-    X(gOverlayTemplate_PokemonSummary, KJ_SCREEN_SUMMARY)
+    X(gOverlayTemplate_PokemonSummary, KJ_SCREEN_SUMMARY)                                          \
+    /* MysteryGiftApp_Init is static; the main menu exports its template. */                       \
+    X(gApp_MainMenu_SelectOption_MysteryGift, KJ_SCREEN_MYSTERY_GIFT)
 
+/* The two Safari Zone 2D apps (#17) route to KJ_SCREEN_SAFARI until the
+ * hardware capture separates them. */
 #define INITS(X)                                                                                   \
     X(Bag_Init, KJ_SCREEN_BAG)                                                                     \
     X(PCBox_Init, KJ_SCREEN_PC_BOX)                                                                \
@@ -47,7 +51,15 @@ typedef int (*app_fn)(void *, int *);
     X(ChooseStarter_Init, KJ_SCREEN_STARTER)                                                       \
     X(Credits_Init, KJ_SCREEN_CREDITS)                                                             \
     X(EasyChat_Init, KJ_SCREEN_EASY_CHAT)                                                          \
-    X(NamingScreenApp_Init, KJ_SCREEN_NAMING)
+    X(NamingScreenApp_Init, KJ_SCREEN_NAMING)                                                      \
+    X(HallOfFameShowcase_Init, KJ_SCREEN_HALL_OF_FAME)                                             \
+    X(RegisterHallOfFame_Init, KJ_SCREEN_HALL_OF_FAME)                                             \
+    X(PokewalkerApp_Init, KJ_SCREEN_POKE_WALKER)                                                   \
+    X(VoltorbFlip_Init, KJ_SCREEN_VOLTORB_FLIP)                                                    \
+    X(SafariAreaCustomizer_Init, KJ_SCREEN_SAFARI)                                                 \
+    X(SafariDecoration_Init, KJ_SCREEN_SAFARI)                                                     \
+    X(BerryPots_Init, KJ_SCREEN_BERRY_POTS)                                                        \
+    X(BerryPotsApp_Initialize, KJ_SCREEN_BERRY_POTS)
 
 #define X(sym, id) extern const app_template sym __attribute__((weak));
 TEMPLATES(X)
