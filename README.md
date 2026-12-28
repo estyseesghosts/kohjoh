@@ -60,6 +60,22 @@ field_scale = 1x
 
 The file is read once at startup. Missing, malformed or unrecognised values safely use `legacy`. The setting does not affect dialogue, menus, battles, the bottom screen, saves or touch input. Details and known limitations: [FIELD_SCALING.md](docs/engineering/hgss-remaster/FIELD_SCALING.md).
 
+### Save backups
+
+Automatic rotating backups are on by default for both HeartGold and SoulSilver.
+Before a session's first change to the save, kohjoh copies the previous image
+into `sdmc:/3ds/kohjoh/backups/<edition>-<timestamp>-auto.sav`, keeps the last
+five, and retries a failed copy later in the session instead of turning backups
+off. Manual copies from the game's menu never expire. The live save itself uses
+two checksummed generations plus the raw `.sav` mirror, and recovery consults
+the backups when both generations are damaged.
+
+Set `save_backups = off` in `sdmc:/3ds/kohjoh/cheats/cheats.txt` to opt out.
+With no setting there, kohjoh writes `save_backups = on` on startup so the
+Select menu and the config file agree. Port-owned config files are written
+through a complete `.new` temporary before replacing the old path, so a torn
+write cannot leave a half-written `cheats.txt`.
+
 ### Cheats
 
 Tick Cheats in johjoh, or unzip `kohjoh-cheats.zip` from the release into
