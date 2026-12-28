@@ -3,7 +3,9 @@
 Built-in rows: `src/game/kj_layouts.c` (ported from Unown's
 `ss3ds_widelayouts.h`). Engine: `engine/src/graphics/layout/` (issue #16).
 Development override: `sdmc:/3ds/kohjoh/wide_layouts.txt` (Unown's format;
-see `engine/src/graphics/layout/override.c`). A screen listed there uses only its
+see `engine/src/graphics/layout/override.c`), loaded only in builds that define
+`KJ_DEV_BUILD`. Kohjoh's shipping builds do not define it, so a stray file on
+SD cannot take them over. A screen listed in an override build uses only its
 override rows; the log line `[layout] ...: N screens, N rows, N lines ignored`
 reports the parse. Diagnostic builds log `layout segments` and count affine
 BGs under a layout as `unsupported`.
