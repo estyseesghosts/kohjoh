@@ -5,6 +5,7 @@
  * (hgss/game/app/heartgold.c @ a26c003, GPL-3.0).
  */
 #include "kj_port.h"
+#include "kj_rtc_hgss.h"
 #include "kj_settings_hgss.h"
 
 #if defined(SOULSILVER)
@@ -33,4 +34,5 @@ const kj_port_desc kj_port = {
     .mac_address = {0x00, 0x09, 0xBF, 0x48, 0x47, 0x53},
     .wide_battle_gauges = true,
     .start = start,
+    .save_rtc_offset = kj_hgss_save_rtc_offset,
 };
