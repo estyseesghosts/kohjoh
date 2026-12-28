@@ -49,9 +49,11 @@ def bench_mode_matches(out: Path) -> bool:
 def build_libraries(root: Path, target: str, out: Path, jobs: int) -> tuple[bool, list[Path]]:
     """libnitro.a and libnitrosystem.a through tools/game/hgss_nitro.py.
 
-    Returns whether both built and the archives that exist. A failed archive
-    does not stop the harness: the link then reports the symbols it would
-    have provided, which is part of the Phase 2 work queue.
+    Returns whether both built and the archives that exist. The caller must
+    treat a false first result as a hard error: linking stale prebuilt
+    archives after a failed library build produces a binary whose headers,
+    modes and symbols disagree with the current sources without any link
+    error to announce it.
     """
     sdk_out = out / "sdk"
     # Make does not track changed environment flags. Invalidate the one
@@ -127,7 +129,7 @@ def build_libraries(root: Path, target: str, out: Path, jobs: int) -> tuple[bool
     libs = [p for p in (sdk_out / "libnitrosystem.a", sdk_out / "libnitro.a")
             if p.is_file()]
     if not ok:
-        print("   warning: the vendored library build failed; linking with "
-              f"{', '.join(p.name for p in libs) or 'no archives'} and reporting "
-              "what is missing", flush=True)
+        print("   error: the vendored library build failed; refusing to link "
+              f"stale archives ({', '.join(p.name for p in libs) or 'none'})",
+              file=sys.stderr, flush=True)
     return ok and len(libs) == 2, libs

@@ -51,6 +51,7 @@ import hgss_assets  # noqa: E402
 import hgss_buildinfo  # noqa: E402
 import hgss_compile  # noqa: E402
 import hgss_generate  # noqa: E402
+import check_hot_order as hgss_hot_order  # noqa: E402
 import hgss_libraries  # noqa: E402
 import hgss_link  # noqa: E402
 import hgss_nns  # noqa: E402
@@ -252,7 +253,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"     {errors:4d}  {src}  ({log})")
 
     print("== port libraries", flush=True)
-    _, libs = hgss_libraries.build_libraries(root, args.target, out, args.jobs)
+    libs_ok, libs = hgss_libraries.build_libraries(root, args.target, out, args.jobs)
+    if not libs_ok:
+        print("hgss_game: vendored library build failed; refusing to link "
+              "stale archives", file=sys.stderr)
+        return 1
     if not hgss_libraries.palette_sdk_mode_matches(out):
         print("   error: palette-hash SDK mode was not built; refusing a potentially stale archive", file=sys.stderr)
         return 1
@@ -381,6 +386,16 @@ def main(argv: list[str] | None = None) -> int:
                   + hgss_nns.NNS_VOLUME_ALIAS_SECTION + " from "
                   + hgss_nns.NNS_VOLUME_SDK_SOURCE + " and link "
                   + str(hgss_nns.NNS_VOLUME_PORT_SOURCE),
+                  file=sys.stderr)
+            return 1
+        # A renamed hot function drops out of --section-ordering-file without
+        # a linker error (pndse docs/link-order.md); fail the build instead.
+        map_path = binary.with_suffix(".map")
+        order_problems = hgss_hot_order.check(hgss_hot_order.DEFAULT_ORDER, map_path)
+        if order_problems:
+            for problem in order_problems:
+                print(f"   {problem}", file=sys.stderr)
+            print(f"hgss_game: hot_order.ld does not match {map_path.name}",
                   file=sys.stderr)
             return 1
         try:
