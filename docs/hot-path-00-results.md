@@ -28,17 +28,23 @@ without a hardware log).
   the 34.5 ms baseline and `[dlkey]` texm ≈ 0 remain hardware-log
   checks.
 
-## Defect 2: material-churn rebake loop — verified (host), LOTUS/hardware pending
+## Defect 2: material-churn rebake loop — reverted, reset present in all copies
 
-- One-line removal of the hit-branch `key_misses = 0` plus the
-  why-comment. Content-change reset (`:3923` area) and the 64-picture
-  retry reset to 1 are untouched.
-- Commit `f448ae7`. Gate bit-identical in normal and `KJ_DL_VERIFY`
-  modes. LOTUS: plan path 0 → 42/94 calls in the last two windows
-  (this protocol's material churn is minor; `dlcov keymiss` words
-  unchanged). Rare-material-diff lists may now latch GPU-plan earlier;
-  output-identical by the gate, per-vertex cost profile on hardware is
-  the pending log comparison (`[g3work] plan`, `[dlkey]` material).
+The hit-branch `e->key_misses = 0;` reset is still present in every current
+copy: pndse `kj_g3.c:292`, and kohjoh, sinjoh and unowa after the engine
+sync. The one-line removal (`f448ae7`) was deliberately reverted as
+"unproven ... for hardware A/B" (`ad9eb1b`, `cbd5d11`), and the vertex-plan
+latch it enabled survives only behind `KJ_G3_GPU_LIGHTING`, which no build
+script defines. The removal is not in any shipping build.
+
+Alternating hit/miss lists therefore clear `key_misses` on every hit and
+rebake lighting and texgen per vertex on the following miss, instead of
+latching the PICA-lit vertex plan at `key_misses >= 2`. The content-change
+reset and the 64-picture retry reset to 1 are untouched. The `f448ae7` host
+gate was bit-identical in normal and `KJ_DL_VERIFY` modes, and its LOTUS
+result (plan path 0 → 42/94 calls in the last two windows, `dlcov keymiss`
+words unchanged) describes that reverted candidate. Keeping `KJ_G3_GPU_LIGHTING`
+on or deleting it pends the hardware A/B in the K5 session.
 
 ## Defect 4: opcode attribution variant — tooling verified; hardware run pending (owner)
 
