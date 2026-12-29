@@ -1,0 +1,157 @@
+From cf8fd51300acd33c4c31ac447e122f9d757e8c10 Mon Sep 17 00:00:00 2001
+From: terezi <jules@foxtails.me>
+Date: Mon, 28 Dec 2026 21:47:49 -0500
+Subject: [PATCH] Keep Flash caves visible on 3DS and apply Light Caves at draw
+ time
+
+---
+ src/field/field_flash_darkness.c | 11 ++++++
+ src/field/weather_manager.c      | 58 ++++++++++++--------------------
+ src/field_warp_tasks.c           |  5 ---
+ 3 files changed, 33 insertions(+), 41 deletions(-)
+
+diff --git a/src/field/field_flash_darkness.c b/src/field/field_flash_darkness.c
+index d42c8454..80895594 100644
+--- a/src/field/field_flash_darkness.c
++++ b/src/field/field_flash_darkness.c
+@@ -13,6 +13,10 @@
+ #include "gf_3d_render.h"
+ #include "map_object.h"
+ 
++#ifdef SDK_PORT_3DS
++#include <nitro_port_cheats.h>
++#endif
++
+ // The darkness of a cave that needs Flash: a model with a lit hole in the middle, kept a third of the way from the
+ // player to the camera. Using Flash scales it up from 1x to 4x, widening the hole.
+ 
+@@ -142,6 +146,13 @@ static void FlashDarknessEffect_Draw(FieldEffect *effect, void *state) {
+     VecFx32 scale;
+     MtxFx33 rotation;
+ 
++#ifdef SDK_PORT_3DS
++    // Keep the real Flash animation and weather state independent of the
++    // cheat so toggling it inside a cave also works after loading a save.
++    if (work->args.darkness->scale >= 4.0f || NitroPort_Cheat(NITRO_PORT_CHEAT_LIGHT_CAVES)) {
++        return;
++    }
++#endif
+     rotation = sIdentity;
+     scale.x = (fx32)(FX32_ONE * work->args.darkness->scale);
+     scale.y = (fx32)(FX32_ONE * work->args.darkness->scale);
+diff --git a/src/field/weather_manager.c b/src/field/weather_manager.c
+index 2653b27a..6ea2473f 100644
+--- a/src/field/weather_manager.c
++++ b/src/field/weather_manager.c
+@@ -2362,6 +2362,24 @@ static void WeatherTask_Mist(SysTask *task, void *data) {
+     }
+ }
+ 
++static void Flash_SetFog(FieldSystem *fieldSystem) {
++#ifdef SDK_PORT_3DS
++    // PICA blends RGB only. Full-density zero-alpha fog would black out
++    // the opening in the darkness model, even after using Flash.
++    Fog_Set(fieldSystem->fog, 1, FALSE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x8000, 0);
++#else
++    Fog_Set(fieldSystem->fog, -1, TRUE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x0020, 0);
++    Fog_SetColor(fieldSystem->fog, -1, 0, 0);
++    {
++        s8 fogTable[FOG_TABLE_ENTRIES];
++        for (int i = 0; i < FOG_TABLE_ENTRIES; i++) {
++            fogTable[i] = -1;
++        }
++        Fog_SetTable(fieldSystem->fog, fogTable);
++    }
++#endif
++}
++
+ static void WeatherTask_Flash(SysTask *task, void *data) {
+     WeatherWork *work = data;
+     WeatherSystem *weatherSystem = work->weatherSystem;
+@@ -2371,15 +2389,7 @@ static void WeatherTask_Flash(SysTask *task, void *data) {
+     switch (work->state) {
+     case WEATHER_STATE_FADE_IN_INIT:
+         taskData->darkness = FlashDarkness_Show(PlayerAvatar_GetMapObject(fieldSystem->playerAvatar));
+-        Fog_Set(fieldSystem->fog, -1, TRUE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x0020, 0);
+-        Fog_SetColor(fieldSystem->fog, -1, 0, 0);
+-        {
+-            s8 fogTable[FOG_TABLE_ENTRIES];
+-            for (int i = 0; i < FOG_TABLE_ENTRIES; i++) {
+-                fogTable[i] = -1;
+-            }
+-            Fog_SetTable(fieldSystem->fog, fogTable);
+-        }
++        Flash_SetFog(fieldSystem);
+         taskData->scaleFrame = 0;
+         work->state = WEATHER_STATE_FADE_IN;
+         break;
+@@ -2388,15 +2398,7 @@ static void WeatherTask_Flash(SysTask *task, void *data) {
+         break;
+     case WEATHER_STATE_START_FULL:
+         taskData->darkness = FlashDarkness_Show(PlayerAvatar_GetMapObject(fieldSystem->playerAvatar));
+-        Fog_Set(fieldSystem->fog, -1, TRUE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x0020, 0);
+-        Fog_SetColor(fieldSystem->fog, -1, 0, 0);
+-        {
+-            s8 fogTable[FOG_TABLE_ENTRIES];
+-            for (int i = 0; i < FOG_TABLE_ENTRIES; i++) {
+-                fogTable[i] = -1;
+-            }
+-            Fog_SetTable(fieldSystem->fog, fogTable);
+-        }
++        Flash_SetFog(fieldSystem);
+         taskData->scaleFrame = 0;
+         work->state = WEATHER_STATE_RUNNING;
+         break;
+@@ -2448,15 +2450,7 @@ static void WeatherTask_Flash2(SysTask *task, void *data) {
+     switch (work->state) {
+     case WEATHER_STATE_FADE_IN_INIT:
+         taskData->darkness = FlashDarkness_Show(PlayerAvatar_GetMapObject(fieldSystem->playerAvatar));
+-        Fog_Set(fieldSystem->fog, -1, TRUE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x0020, 0);
+-        Fog_SetColor(fieldSystem->fog, -1, 0, 0);
+-        {
+-            s8 fogTable[FOG_TABLE_ENTRIES];
+-            for (int i = 0; i < FOG_TABLE_ENTRIES; i++) {
+-                fogTable[i] = -1;
+-            }
+-            Fog_SetTable(fieldSystem->fog, fogTable);
+-        }
++        Flash_SetFog(fieldSystem);
+         FlashDarkness_SetScale(taskData->darkness, 4);
+         work->state = WEATHER_STATE_FADE_IN;
+         break;
+@@ -2465,15 +2459,7 @@ static void WeatherTask_Flash2(SysTask *task, void *data) {
+         break;
+     case WEATHER_STATE_START_FULL:
+         taskData->darkness = FlashDarkness_Show(PlayerAvatar_GetMapObject(fieldSystem->playerAvatar));
+-        Fog_Set(fieldSystem->fog, -1, TRUE, GX_FOGBLEND_COLOR_ALPHA, GX_FOGSLOPE_0x0020, 0);
+-        Fog_SetColor(fieldSystem->fog, -1, 0, 0);
+-        {
+-            s8 fogTable[FOG_TABLE_ENTRIES];
+-            for (int i = 0; i < FOG_TABLE_ENTRIES; i++) {
+-                fogTable[i] = -1;
+-            }
+-            Fog_SetTable(fieldSystem->fog, fogTable);
+-        }
++        Flash_SetFog(fieldSystem);
+         FlashDarkness_SetScale(taskData->darkness, 4);
+         work->state = WEATHER_STATE_RUNNING;
+         break;
+diff --git a/src/field_warp_tasks.c b/src/field_warp_tasks.c
+index 9fc5f954..3d514009 100644
+--- a/src/field_warp_tasks.c
++++ b/src/field_warp_tasks.c
+@@ -257,11 +257,6 @@ void FieldSystem_InitMapOnEnter(FieldSystem *fieldSystem, BOOL isConnection) {
+     if (weather == 9 && SysFlagDefogCheck(varsFlags) == TRUE) {
+         weather = 0;
+     }
+-#ifdef SDK_PORT_3DS
+-    if (weather == 11 && NitroPort_Cheat(NITRO_PORT_CHEAT_LIGHT_CAVES)) {
+-        weather = 12;
+-    }
+-#endif
+     if (weather == 11 && SysFlagFlashCheck(varsFlags) == TRUE) {
+         weather = 12;
+     }
+-- 
+2.56.1
+

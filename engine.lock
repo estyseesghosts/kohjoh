@@ -1,4 +1,4 @@
 # Written by `xtask engine-sync`; do not edit.
 repository = "https://github.com/estyseesghosts/pndse.git"
-commit = "06b16484d3d3a4e7985c4d1578694419b5d727da"
-tree = "sha256:c33554bb40d4540fe49d374eb3583cd38eea03e694cf86ccf3eeda4bb06acc5d"
+commit = "24c49e896b4547601f9cf729af90750ed540842a"
+tree = "sha256:9fd9571b12903ca94bd9d0cf0f09d29cdec4a66a95943ace02a0ea6f19a9c466"

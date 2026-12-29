@@ -318,7 +318,7 @@ def sdk_includes(root, sdk, nitro, gen, msys_paths=False):
     conv = msys if msys_paths else posix
     nitro, gen, sdk, root = conv(nitro), conv(gen), conv(sdk), conv(root)
     repo = conv(REPO)
-    return [f"-I{nitro}/include", f"-I{gen}", f"-I{repo}/src/compat/hgss/include",
+    return ["-DKJ_CPU_ONLY_DS_DMA", f"-I{nitro}/include", f"-I{gen}", f"-I{repo}/src/compat/hgss/include",
             f"-I{sdk}/include",
             # the decomp's own order puts the game's include/ before the SDK dirs: several SDK files
             # `#include "global.h"` and must get the game's, not include-pokediamond's
