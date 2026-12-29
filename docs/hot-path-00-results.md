@@ -30,21 +30,21 @@ without a hardware log).
 
 ## Defect 2: material-churn rebake loop — reverted, reset present in all copies
 
-The hit-branch `e->key_misses = 0;` reset is still present in every current
-copy: pndse `kj_g3.c:292`, and kohjoh, sinjoh and unowa after the engine
-sync. The one-line removal (`f448ae7`) was deliberately reverted as
-"unproven ... for hardware A/B" (`ad9eb1b`, `cbd5d11`), and the vertex-plan
-latch it enabled survives only behind `KJ_G3_GPU_LIGHTING`, which no build
-script defines. The removal is not in any shipping build.
+The reverted experiment (`f448ae7`) removed the hit reset, not GPU lighting.
+The reverts (`ad9eb1b`, `cbd5d11`) restored the reset for a hardware A/B.
+In pndse 2bce7f28, `kj_g3_internal.h` defines `KJ_G3_GPU_LIGHTING` unless
+`KJ_G3_CPU_LIGHTING` is set. The December 29 release and profile binaries
+for both games contain the flag store and call to `vertex_plan` from
+`kj_g3.c:385-386`, confirmed against the packaged instructions.
 
-Alternating hit/miss lists therefore clear `key_misses` on every hit and
-rebake lighting and texgen per vertex on the following miss, instead of
-latching the PICA-lit vertex plan at `key_misses >= 2`. The content-change
-reset and the 64-picture retry reset to 1 are untouched. The `f448ae7` host
-gate was bit-identical in normal and `KJ_DL_VERIFY` modes, and its LOTUS
-result (plan path 0 → 42/94 calls in the last two windows, `dlcov keymiss`
-words unchanged) describes that reverted candidate. Keeping `KJ_G3_GPU_LIGHTING`
-on or deleting it pends the hardware A/B in the K5 session.
+Normal block hits clear `key_misses` at `kj_g3.c:292`. Alternating hits and
+misses therefore keep rebaking instead of reaching the two-miss threshold.
+The 64-picture retry starts at one miss. The hardware question is whether
+retaining the count across hits helps, not whether GPU lighting is enabled.
+
+The bit-identical normal and `KJ_DL_VERIFY` host checks and LOTUS result
+(plan path 0 → 42/94 calls in the last two windows, `dlcov keymiss` words
+unchanged) describe the reverted candidate.
 
 ## Defect 4: opcode attribution variant — tooling verified; hardware run pending (owner)
 
