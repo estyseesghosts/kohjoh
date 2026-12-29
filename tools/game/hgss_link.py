@@ -23,6 +23,20 @@ def _tool_path(p) -> str:
 HOT_ORDER = Path(__file__).resolve().parent / "hot_order.ld"
 
 
+def link_order(out: Path) -> Path:
+    """Keep the release layout. Profiling changes GCC's inlining choices."""
+    if hgss_target.profile_mode() != "profile":
+        return HOT_ORDER
+    order = HOT_ORDER.read_text(encoding="utf-8")
+    for section in ("sound_lock_as.isra.0", "box_visibility", "decode_words_impl"):
+        order = order.replace(f"  *(.text.{section})\n", "")
+    order = order.replace("  *(.text.dl_replay_tail_restore)",
+                          "  *(.text.dl_replay_impl)\n  *(.text.dl_replay_tail_restore)")
+    path = out / "hot_order_profile.ld"
+    path.write_text(order, encoding="utf-8")
+    return path
+
+
 def link_command(options: hgss_target.BuildOptions, cc: str, target: str,
                  app_objects: list[Path],
                  game_objects: list[Path], stub_objects: list[Path],
@@ -67,7 +81,7 @@ def link_command(options: hgss_target.BuildOptions, cc: str, target: str,
                  "-Wl,--wrap=GPUCMD_Add", "-Wl,--wrap=C3D_UpdateUniforms",
                  # Which hot functions share instruction cache sets
                  # (engine/tools/layout/hot_order.py, which reads the map).
-                 f"-Wl,--section-ordering-file={HOT_ORDER}",
+                 f"-Wl,--section-ordering-file={link_order(binary.parent)}",
                  f"-Wl,-Map={binary.with_suffix('.map')}"]
         extra = ["-lcitro3d", "-lctru", "-lm"]
     cmd = [cc, *flags, "-Wl,--gc-sections",

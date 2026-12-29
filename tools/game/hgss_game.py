@@ -391,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         # A renamed hot function drops out of --section-ordering-file without
         # a linker error (pndse docs/link-order.md); fail the build instead.
         map_path = binary.with_suffix(".map")
-        order_problems = hgss_hot_order.check(hgss_hot_order.DEFAULT_ORDER, map_path)
+        order_problems = hgss_hot_order.check(hgss_link.link_order(binary.parent), map_path)
         if order_problems:
             for problem in order_problems:
                 print(f"   {problem}", file=sys.stderr)
