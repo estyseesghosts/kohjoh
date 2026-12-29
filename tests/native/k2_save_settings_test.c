@@ -83,6 +83,11 @@ void kj_scripts_restore(const uint8_t *data, size_t length) {
 void kj_scripts_close(void) {
 }
 
+bool kj_scripts_touched_switch(int index) {
+    (void)index;
+    return false;
+}
+
 bool kj_state_open(const char *path) {
     (void)path;
     return true;
