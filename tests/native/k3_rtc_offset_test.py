@@ -14,6 +14,7 @@ Run from the repository root: python3 tests/native/k3_rtc_offset_test.py
 
 import argparse
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,20 @@ def pre_fix_port(text: str) -> str:
                    if line != RTC_WIRING and line != RTC_INCLUDE)
 
 
+def committed_source(path: str) -> str:
+    """The committed text of `path`: @- under jj, HEAD under plain git."""
+    if shutil.which("jj"):
+        res = run(["jj", "file", "show", "--no-pager", "--color=never", "-r", "@-", path],
+                  capture_output=True, text=True)
+        if res.returncode != 0:
+            sys.exit("FAIL baseline: cannot read @-'s " + path)
+        return res.stdout
+    res = run(["git", "show", "HEAD:" + path], capture_output=True, text=True)
+    if res.returncode != 0:
+        sys.exit("FAIL baseline: cannot read HEAD's " + path)
+    return res.stdout
+
+
 def build(cc: str, tmp: Path, port_src: Path, with_decoder: bool, exe: Path):
     stubs = tmp / "stubs"
     stubs.mkdir(parents=True, exist_ok=True)
@@ -139,12 +154,9 @@ def main():
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="kohjoh-rtc-", dir=scratch) as t:
         tmp = Path(t)
-        base = run(["jj", "file", "show", "--no-pager", "--color=never", "-r", "@-",
-                    "src/game/kj_port_hgss.c"], capture_output=True, text=True)
-        if base.returncode != 0:
-            sys.exit("FAIL baseline: cannot read @-'s src/game/kj_port_hgss.c")
         pre_port = tmp / "kj_port_hgss_pre.c"
-        pre_port.write_text(pre_fix_port(base.stdout), encoding="utf-8")
+        pre_port.write_text(pre_fix_port(committed_source("src/game/kj_port_hgss.c")),
+                            encoding="utf-8")
 
         build(args.cc, tmp / "pre", pre_port, False, tmp / "rtc_pre")
         build(args.cc, tmp / "post", PORT, True, tmp / "rtc_post")

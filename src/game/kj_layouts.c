@@ -192,8 +192,7 @@ static const screen_layout LAYOUTS[] = {
     /* Two Safari Zone 2D apps flip the top engine: Area Customizer uses
      * engine B, Decoration uses engine A. Both route to screen 30 until the
      * hardware capture separates them. */
-    {KJ_SCREEN_SAFARI, {BACKDROP_SIDES, BACKDROP_SIDES},
-     {N(BACKDROP_SIDES), N(BACKDROP_SIDES)}},
+    {KJ_SCREEN_SAFARI, {BACKDROP_SIDES, BACKDROP_SIDES}, {N(BACKDROP_SIDES), N(BACKDROP_SIDES)}},
     {KJ_SCREEN_BERRY_POTS, {NULL, BACKDROP_SIDES}, {0, N(BACKDROP_SIDES)}},
 };
 

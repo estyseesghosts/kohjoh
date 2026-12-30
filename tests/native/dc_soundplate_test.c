@@ -148,7 +148,7 @@ static SaveLocalFieldData *Save_LocalFieldData_Get(SaveData *saveData) {
     return NULL;
 }
 
-static Location s_location = { 0 };
+static Location s_location = {0};
 
 static Location *LocalFieldData_GetCurrentPosition(SaveLocalFieldData *localFieldData) {
     (void)localFieldData;
@@ -207,7 +207,7 @@ static void reset_counters(void) {
 
 /* A loaded map window (cell 5 on a 2x4 matrix) whose cells do not include
  * the avatar's out-of-window coordinate; matches the crash's NULL lookup. */
-static const int s_loaded_matrix_indices[MAP_LOAD_NUM_SLOTS] = { 2, 3, 5, 6 };
+static const int s_loaded_matrix_indices[MAP_LOAD_NUM_SLOTS] = {2, 3, 5, 6};
 
 static void setup_cave(FieldSystem *fs) {
     int i;
@@ -235,7 +235,8 @@ int main(void) {
     setup_cave(&fs);
     reset_counters();
     FieldSystem_ProcessSoundplateAtCoords(&fs, 58, -3);
-    if (fs.environmentSoundState != ENVIRONMENT_SOUND_NONE || s_stop_calls != 1 || s_bgm_volume != 128) {
+    if (fs.environmentSoundState != ENVIRONMENT_SOUND_NONE || s_stop_calls != 1 ||
+        s_bgm_volume != 128) {
         fprintf(stderr, "FAIL negative-coordinate case: state %d stops %d bgm %d\n",
                 fs.environmentSoundState, s_stop_calls, s_bgm_volume);
         return 1;
@@ -246,7 +247,8 @@ int main(void) {
     setup_cave(&fs);
     reset_counters();
     FieldSystem_ProcessSoundplateAtCoords(&fs, 58, 128);
-    if (fs.environmentSoundState != ENVIRONMENT_SOUND_NONE || s_stop_calls != 1 || s_bgm_volume != 128) {
+    if (fs.environmentSoundState != ENVIRONMENT_SOUND_NONE || s_stop_calls != 1 ||
+        s_bgm_volume != 128) {
         fprintf(stderr, "FAIL out-of-window case: state %d stops %d bgm %d\n",
                 fs.environmentSoundState, s_stop_calls, s_bgm_volume);
         return 1;
@@ -257,16 +259,19 @@ int main(void) {
     setup_cave(&fs);
     reset_counters();
     fs.mapLoadManager->maps[3]->soundplates->dataSize = 8;
-    fs.mapLoadManager->maps[3]->soundplates->soundplates[0].soundplateSoundID = SOUNDPLATE_SOUND_WATER_FLOW;
-    fs.mapLoadManager->maps[3]->soundplates->soundplates[0].volumeIndex = SOUNDPLATE_VOLUME_RANGE_CLOSE;
+    fs.mapLoadManager->maps[3]->soundplates->soundplates[0].soundplateSoundID =
+        SOUNDPLATE_SOUND_WATER_FLOW;
+    fs.mapLoadManager->maps[3]->soundplates->soundplates[0].volumeIndex =
+        SOUNDPLATE_VOLUME_RANGE_CLOSE;
     fs.mapLoadManager->maps[3]->soundplates->soundplates[0].x = 0;
     fs.mapLoadManager->maps[3]->soundplates->soundplates[0].z = 0;
     fs.mapLoadManager->maps[3]->soundplates->soundplates[0].xBounds = 31;
     fs.mapLoadManager->maps[3]->soundplates->soundplates[0].zBounds = 31;
     FieldSystem_ProcessSoundplateAtCoords(&fs, 37, 70);
-    if (s_play_calls != 1 || fs.environmentSoundState != SEQ_SE_GS_N_SESERAGI || s_bgm_volume != 32) {
-        fprintf(stderr, "FAIL loaded-soundplate case: plays %d state %d bgm %d\n",
-                s_play_calls, fs.environmentSoundState, s_bgm_volume);
+    if (s_play_calls != 1 || fs.environmentSoundState != SEQ_SE_GS_N_SESERAGI ||
+        s_bgm_volume != 32) {
+        fprintf(stderr, "FAIL loaded-soundplate case: plays %d state %d bgm %d\n", s_play_calls,
+                fs.environmentSoundState, s_bgm_volume);
         return 1;
     }
     printf("PASS loaded-soundplate case (x=37, z=70)\n");

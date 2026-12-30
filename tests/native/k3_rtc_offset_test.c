@@ -161,8 +161,8 @@ static void put_le16(unsigned char *p, uint16_t v) {
 }
 
 /* Write one general sector using the game's own SysInfo initializer and CRC. */
-static void fill_sector(unsigned char *image, uint32_t base, int64_t offset,
-                        uint32_t count, int bad_crc) {
+static void fill_sector(unsigned char *image, uint32_t base, int64_t offset, uint32_t count,
+                        int bad_crc) {
     unsigned char *sector = image + base;
     unsigned char *footer = sector + GENERAL_PAYLOAD;
     uint16_t crc;
@@ -192,12 +192,12 @@ static int write_image(const unsigned char *image) {
 
 static int check_epoch(const char *label, int64_t want) {
     if (s_epoch != want || s_epoch_sets != 1) {
-        printf("FAIL %s: epoch=%lld sets=%d want=%lld\n", label,
-               (long long)s_epoch, s_epoch_sets, (long long)want);
+        printf("FAIL %s: epoch=%lld sets=%d want=%lld\n", label, (long long)s_epoch, s_epoch_sets,
+               (long long)want);
         return 0;
     }
-    printf("PASS %s: epoch=%lld (wall %lld - offset %lld)\n", label,
-           (long long)s_epoch, (long long)s_wall, (long long)(s_wall - s_epoch));
+    printf("PASS %s: epoch=%lld (wall %lld - offset %lld)\n", label, (long long)s_epoch,
+           (long long)s_wall, (long long)(s_wall - s_epoch));
     return 1;
 }
 

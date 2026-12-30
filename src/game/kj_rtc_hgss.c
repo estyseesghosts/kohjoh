@@ -52,8 +52,7 @@ typedef struct {
 } general_sector;
 
 static uint32_t read_le32(const unsigned char *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
-           (uint32_t)p[3] << 24;
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
 static uint16_t read_le16(const unsigned char *p) {
@@ -67,8 +66,7 @@ static int64_t read_le64(const unsigned char *p) {
 static uint16_t crc16_ccitt_byte(uint16_t crc, unsigned char byte) {
     crc ^= (uint16_t)byte << 8;
     for (int bit = 0; bit < 8; ++bit) {
-        crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u)
-                              : (uint16_t)(crc << 1);
+        crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) : (uint16_t)(crc << 1);
     }
     return crc;
 }
@@ -115,8 +113,7 @@ static bool read_general_sector(FILE *file, uint32_t base, general_sector *out) 
         return false;
     }
     if (read_le32(footer + 4) != GENERAL_SIZE_FIELD ||
-        read_le32(footer + 8) != GENERAL_CHUNK_MAGIC ||
-        read_le16(footer + 12) != 0u ||
+        read_le32(footer + 8) != GENERAL_CHUNK_MAGIC || read_le16(footer + 12) != 0u ||
         crc != read_le16(footer + 14)) {
         return false;
     }
@@ -148,8 +145,7 @@ bool kj_hgss_save_rtc_offset(int64_t *out_seconds) {
     (void)fclose(file);
 
     if (sector[0].valid && sector[1].valid) {
-        chosen = newer_count(sector[0].count, sector[1].count) >= 0 ? &sector[0]
-                                                                    : &sector[1];
+        chosen = newer_count(sector[0].count, sector[1].count) >= 0 ? &sector[0] : &sector[1];
     } else if (sector[0].valid) {
         chosen = &sector[0];
     } else if (sector[1].valid) {

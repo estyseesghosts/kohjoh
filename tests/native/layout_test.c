@@ -133,7 +133,7 @@ static void test_wrap(void) {
 static void test_backlog(void) {
     static const uint32_t ids[] = {
         KJ_SCREEN_HALL_OF_FAME, KJ_SCREEN_MYSTERY_GIFT, KJ_SCREEN_POKE_WALKER,
-        KJ_SCREEN_VOLTORB_FLIP, KJ_SCREEN_SAFARI, KJ_SCREEN_BERRY_POTS,
+        KJ_SCREEN_VOLTORB_FLIP, KJ_SCREEN_SAFARI,       KJ_SCREEN_BERRY_POTS,
     };
     kj_screen_state st;
     int o[320];

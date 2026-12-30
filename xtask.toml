@@ -20,10 +20,15 @@ fmt = [
     "src/compat/hgss/src/nns_volume_table.c",
     "src/compat/hgss/src/sdk_data.c",
     "src/compat/hgss/src/snd_arm7_data.c",
+    "tests/native/dc_mutants",
+    "tests/native/d4_mutants",
+    "tests/native/k3_glue_mutants",
+    "tests/native/hgss_glue_stubs",
 ]
 
 [headers.skip]
 "src/game/kj_field.h" = "needs the game's field_system.h"
+"tests/native/d4_mutants/sys_task.h" = "pre-patch upstream snapshot; needs the game's global.h"
 
 [tests.host]
 command = ["python", "tests/native/run_host.py"]

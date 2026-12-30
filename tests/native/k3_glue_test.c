@@ -31,11 +31,10 @@ int k3_box_form(int index);
 BOOL k3_run_task_frame(void);
 void k3_destroy_task_chain(void);
 
-extern int k3_oom, k3_boxes_free, k3_in_warp, k3_print_finished, k3_menu_answer,
-    k3_pause_field, k3_live_allocs, k3_live_strings, k3_live_menus, k3_live_windows,
-    k3_map_objects_paused, k3_task_created, k3_menu_open, k3_repel_used_item,
-    k3_menu_closed, k3_terminated, k3_pause_calls, k3_destroy_calls,
-    k3_live_screens, k3_menu_action, k3_app_running;
+extern int k3_oom, k3_boxes_free, k3_in_warp, k3_print_finished, k3_menu_answer, k3_pause_field,
+    k3_live_allocs, k3_live_strings, k3_live_menus, k3_live_windows, k3_map_objects_paused,
+    k3_task_created, k3_menu_open, k3_repel_used_item, k3_menu_closed, k3_terminated,
+    k3_pause_calls, k3_destroy_calls, k3_live_screens, k3_menu_action, k3_app_running;
 
 static jmp_buf s_crash;
 static const char *s_scenario;
@@ -151,7 +150,7 @@ static void repel_normal_completion(void) {
     assert(k3_live_strings == 0);
     assert(k3_run_task_frame() == FALSE); /* ASK_OPEN_MENU */
     assert(k3_live_menus == 1);
-    k3_menu_answer = 0; /* Yes */
+    k3_menu_answer = 0;                  /* Yes */
     assert(k3_run_task_frame() == TRUE); /* ASK_ANSWER tears down */
     assert(k3_task() == NULL);
     assert(k3_repel_used_item == 1);

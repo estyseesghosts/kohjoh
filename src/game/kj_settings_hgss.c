@@ -20,7 +20,6 @@
 
 #include "kj_settings_hgss.h"
 
-
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,8 +69,7 @@ bool kj_port_config_write(const char *path, const char *text, size_t length) {
     if (file == NULL) {
         return false;
     }
-    ok = fwrite(text, 1, length, file) == length && fflush(file) == 0 &&
-         fsync(fileno(file)) == 0;
+    ok = fwrite(text, 1, length, file) == length && fflush(file) == 0 && fsync(fileno(file)) == 0;
     if (fclose(file) != 0) {
         ok = false;
     }
@@ -194,17 +192,18 @@ void kj_port_save_defaults(const char *sd_root) {
     kj_cheats_set_switch(index, true);
     write_default = text == NULL || !live || !states_backups_on(&list);
     if (write_default && (text == NULL || length <= CONFIG_MAX_FILE - ROOM_FOR_DEFAULT)) {
-        char *edited = kj_cheats_edit(text != NULL ? text : "", length, BACKUP_SWITCH, "on",
-                                      &new_length);
+        char *edited =
+            kj_cheats_edit(text != NULL ? text : "", length, BACKUP_SWITCH, "on", &new_length);
         if (edited != NULL) {
             if (new_length <= CONFIG_MAX_FILE && !kj_port_config_write(path, edited, new_length)) {
-                NitroPort_Log("[save] could not write %s; automatic backups on for this session", path);
+                NitroPort_Log("[save] could not write %s; automatic backups on for this session",
+                              path);
             }
             free(edited);
         }
     } else if (write_default) {
         NitroPort_Log("[save] %s is over %u bytes; automatic backups on for this session", path,
-               (unsigned)CONFIG_MAX_FILE);
+                      (unsigned)CONFIG_MAX_FILE);
     }
     free(text);
     NitroPort_Log("[save] automatic backups on by default");
